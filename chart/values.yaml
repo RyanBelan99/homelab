@@ -60,7 +60,7 @@ networkPolicies:
 
 # Public HTTPS on secrets.publicDomain (a free dynamic-DNS name). The router forwards TCP 443
 # to the server; Pi-hole answers the name (and its sub-names) with the server's LAN IP at home.
-# Apps opt in with public: {host, loginPath}: host "" is the bare name, otherwise <host>.<name>.
+# Apps opt in with public: {host, loginPath, allowFraming}: host "" is the bare name, otherwise <host>.<name>.
 # One certificate covers every public name.
 public:
   enabled: true
@@ -252,7 +252,8 @@ apps:
     # Live TV guide artwork (per programme, about 1 GB a day) older than this is deleted nightly.
     livetvArtworkDays: 3
     # Public HTTPS at secrets.publicDomain (see public: above); loginPath gets a stricter rate limit.
-    public: {host: "", loginPath: "(?i)^/Users/AuthenticateByName$"}
+    # allowFraming: the LG app loads the server's page in an iframe.
+    public: {host: "", loginPath: "(?i)^/Users/AuthenticateByName$", allowFraming: true}
     dashboard:
       title: Jellyfin
       icon: jellyfin.svg
