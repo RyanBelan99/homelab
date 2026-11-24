@@ -32,6 +32,7 @@ scripts/
   worker.sh        worker bootstrap, safe to re-run
 docs/
   host-config.md   everything outside Kubernetes
+  backups.md       what is backed up, setup, restore
   tailscale-policy.hujson  tailnet access policy
 ```
 

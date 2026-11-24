@@ -1,0 +1,567 @@
+{{/*
+Backups (restic). Per repository: an append-only REST server pinned to the node that holds
+its disk, and a maintenance job beside it (retention, checks, free space) that alone may delete.
+Per source node: a nightly job that copies live databases consistently (SQLite online backup,
+pg_dump), then sends one snapshot to each of its repositories, and a restore toolbox (scaled to
+0) with the same mounts. Snapshot paths are the host's own, so a restore with --target / puts
+files back where they were. Alerts: Backup failed, Backup stale (values alerts). docs/backups.md.
+*/}}
+{{- $app := .Values.apps.backup }}
+{{- $ns := $app.namespace }}
+{{- $password := required "set secrets.backup.resticPassword (docs/backups.md); keep a copy outside the cluster" (.Values.secrets.backup | default dict).resticPassword }}
+{{- $stored := (lookup "v1" "Secret" $ns "backup-rest-users").data | default dict }}
+{{- $users := dict }}
+{{- range $role, $_ := $app.sources }}
+{{- $node := (index $.Values.nodes $role).name }}
+{{- $_ := set $users $node ((get $stored $node | b64dec) | default (randAlphaNum 32)) }}
+{{- end }}
+{{- /* bcrypt has a random salt: keep the stored file unless a user or password changed. */}}
+{{- $htpasswd := "" }}
+{{- $same := true }}
+{{- range $user, $pw := $users }}{{ if ne $pw (get $stored $user | b64dec) }}{{ $same = false }}{{ end }}{{ end }}
+{{- if and $same (hasKey $stored ".htpasswd") }}
+{{- $htpasswd = get $stored ".htpasswd" | b64dec }}
+{{- else }}
+{{- range $user, $pw := $users }}{{ $htpasswd = printf "%s%s\n" $htpasswd (htpasswd $user $pw) }}{{ end }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backup-restic
+  namespace: {{ $ns }}
+type: Opaque
+stringData:
+  RESTIC_PASSWORD: {{ $password | quote }}
+---
+# One REST user per source node; each sees only its own repository (--private-repos).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backup-rest-users
+  namespace: {{ $ns }}
+type: Opaque
+stringData:
+  .htpasswd: {{ $htpasswd | quote }}
+  {{- range $user, $pw := $users }}
+  {{ $user }}: {{ $pw | quote }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-scripts
+  namespace: {{ $ns }}
+data:
+  exclude: |
+    {{- range $app.exclude }}
+    {{ . }}
+    {{- end }}
+  # Consistent copies of every live SQLite database into the stage, which mirrors absolute
+  # paths and the source's owner and mode, so a restore copies them back with cp -a.
+  snapshot.py: |
+    import fnmatch, os, sqlite3, stat, sys
+    STAGE = "/var/backups/homelab"
+    excludes = [l.strip() for l in open("/etc/backup/exclude") if l.strip()]
+    def excluded(p):
+        return any(fnmatch.fnmatch(p, e) for e in excludes)
+    def mirror(src, dst):
+        st = os.stat(src)
+        os.chown(dst, st.st_uid, st.st_gid)
+        os.chmod(dst, stat.S_IMODE(st.st_mode))
+    def stage_dirs(src_dir):
+        path = ""
+        for part in src_dir.strip("/").split("/"):
+            path += "/" + part
+            dst = STAGE + "/sqlite" + path
+            if not os.path.isdir(dst):
+                os.mkdir(dst)
+                mirror(path, dst)
+    os.makedirs(STAGE + "/sqlite", exist_ok=True)
+    out = open(STAGE + "/exclude", "w")
+    out.writelines(e + "\n" for e in excludes)
+    copied, errors = 0, []
+    for root in sys.argv[1:]:
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if not excluded(os.path.join(dirpath, d))]
+            for name in files:
+                src = os.path.join(dirpath, name)
+                if excluded(src) or not name.endswith((".db", ".sqlite", ".sqlite3")):
+                    continue
+                try:
+                    with open(src, "rb") as f:
+                        if f.read(16) != b"SQLite format 3\x00":
+                            continue
+                    stage_dirs(dirpath)
+                    dst = STAGE + "/sqlite" + src
+                    s = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=60)
+                    d = sqlite3.connect(dst)
+                    s.backup(d)
+                    d.close(); s.close()
+                    mirror(src, dst)
+                except FileNotFoundError:
+                    continue  # removed while scanning
+                except Exception as e:
+                    errors.append(f"{src}: {e}")
+                    continue
+                out.writelines(src + suffix + "\n" for suffix in ("", "-wal", "-shm", "-journal"))
+                copied += 1
+                print("sqlite", src)
+    print(f"{copied} SQLite databases copied")
+    for e in errors:
+        print("FAILED", e)
+    sys.exit(1 if errors else 0)
+  # Lines of "namespace deployment container". --clean --if-exists: a restore replaces what
+  # the app created on its first start.
+  postgres.sh: |
+    set -euo pipefail
+    mkdir -p /var/backups/homelab/postgres
+    while read -r ns deploy container; do
+      [ -n "$ns" ] || continue
+      out=/var/backups/homelab/postgres/$ns-$deploy.sql.gz
+      kubectl -n "$ns" exec "deploy/$deploy" -c "$container" -- \
+        sh -c 'pg_dump --clean --if-exists -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}"' | gzip > "$out"
+      # pg_dump writes this marker last, so it proves the dump ran to the end.
+      [ "$(gzip -dc "$out" | tail -n 5 | grep -c '^-- PostgreSQL database dump complete')" -ge 1 ] \
+        || { echo "FAILED: incomplete dump of $ns/$deploy"; exit 1; }
+      echo "postgres $ns/$deploy: $(du -h "$out" | cut -f1)"
+    done < /etc/backup/postgres-$NODE
+  # One snapshot per repository in $REPOS (labels; each URL is in $REPO_<label>).
+  backup.sh: |
+    set -u
+    fail=0
+    for label in $REPOS; do
+      eval "export RESTIC_REPOSITORY=\"\$REPO_$label\""
+      echo "== $label"
+      restic cat config >/dev/null 2>&1; rc=$?
+      if [ "$rc" = 10 ]; then
+        restic init || { echo "FAILED: $label: init"; fail=1; continue; }
+      elif [ "$rc" != 0 ]; then
+        echo "FAILED: $label: repository unreachable (restic exit $rc)"; restic cat config 2>&1 | tail -n 3
+        fail=1; continue
+      fi
+      restic backup --retry-lock 30m --host "$NODE" --tag nightly --exclude-caches \
+        --exclude-file /var/backups/homelab/exclude $SOURCE_PATHS /var/backups/homelab 2> /tmp/errors; rc=$?
+      cat /tmp/errors >&2
+      # Exit 3: some files couldn't be read; the snapshot is saved. Files that vanished
+      # mid-run are fine; anything else (permissions, I/O errors) fails the job.
+      if [ "$rc" = 3 ] && [ -z "$(grep '^error' /tmp/errors | grep -v 'no such file or directory')" ]; then rc=0; fi
+      case "$rc" in
+        0) echo "ok: $label" ;;
+        *) echo "FAILED: $label (restic exit $rc)"; fail=1 ;;
+      esac
+    done
+    exit "$fail"
+  # Runs where the repository's disk is: each source's repository is /data/<node>.
+  maintain.sh: |
+    set -u
+    fail=0
+    for repo in /data/*/; do
+      repo=${repo%/}
+      [ -f "$repo/config" ] || continue
+      host=$(basename "$repo")
+      echo "== $host"
+      # Removes only locks nobody refreshed for 30 minutes (left by a killed run).
+      restic -r "$repo" unlock || fail=1
+      restic -r "$repo" forget --retry-lock 30m --host "$host" --prune \
+        --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --keep-monthly "$KEEP_MONTHLY" || fail=1
+      # Sundays also re-read a tenth of the stored data, to catch silent corruption.
+      if [ "$(date +%u)" = 7 ]; then subset=--read-data-subset=10%; else subset=; fi
+      restic -r "$repo" check --retry-lock 30m $subset || fail=1
+    done
+    used=$(df -P /data | awk 'NR == 2 {sub("%", "", $5); print $5}')
+    echo "free space: $((100 - used))%"
+    [ $((100 - used)) -ge "$MIN_FREE_PERCENT" ] || { echo "FAILED: under $MIN_FREE_PERCENT% free"; fail=1; }
+    exit "$fail"
+  {{- range $role, $src := $app.sources }}
+  postgres-{{ (index $.Values.nodes $role).name }}: |
+    {{- range $src.postgres }}
+    {{ (index $.Values.apps .app).namespace }} {{ .deployment }} {{ .container }}
+    {{- end }}
+  {{- end }}
+{{- range $name, $repo := $app.repositories }}
+{{- $node := (index $.Values.nodes $repo.node).name }}
+{{- if $repo.device }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: backup-{{ $name }}
+  {{- include "homelab.keepAnnotation" $ | nindent 2 }}
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-config
+  claimRef:
+    namespace: {{ $ns }}
+    name: backup-{{ $name }}
+  local:
+    # A block device: the kubelet mounts its ext4 filesystem (and never formats one it finds).
+    path: {{ $repo.device }}
+    fsType: ext4
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [{{ $node }}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backup-{{ $name }}
+  namespace: {{ $ns }}
+  {{- include "homelab.keepAnnotation" $ | nindent 2 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-config
+  volumeName: backup-{{ $name }}
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}
+{{- /* A folder on the node instead: created on first use, under /mnt/config's SELinux label. */}}
+{{- $data := dict "persistentVolumeClaim" (dict "claimName" (printf "backup-%s" $name)) }}
+{{- if not $repo.device }}{{ $data = dict "hostPath" (dict "path" $repo.path "type" "DirectoryOrCreate") }}{{ end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backup-{{ $name }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backup
+      component: server
+      repository: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: backup
+        component: server
+        repository: {{ $name }}
+      annotations:
+        checksum/users: {{ $htpasswd | sha256sum | trunc 16 }}
+    spec:
+      {{- include "homelab.nodeSelector" (list $ $repo.node) | nindent 6 }}
+      automountServiceAccountToken: false
+      containers:
+        - name: rest-server
+          image: {{ $app.restServerImage }}
+          command: [rest-server]
+          args:
+            - --path=/data
+            - --listen=:8000
+            - --append-only
+            - --private-repos
+            - --htpasswd-file=/etc/rest-server/.htpasswd
+          ports:
+            - {name: http, containerPort: 8000}
+          readinessProbe:
+            tcpSocket: {port: 8000}
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: users, mountPath: /etc/rest-server, readOnly: true}
+      volumes:
+        - name: data
+          {{- toYaml $data | nindent 10 }}
+        - name: users
+          secret:
+            secretName: backup-rest-users
+            items:
+              - {key: .htpasswd, path: .htpasswd}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backup-{{ $name }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: backup
+    component: server
+    repository: {{ $name }}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-maintain-{{ $name }}
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $app.maintenanceSchedule | quote }}
+  timeZone: {{ $.Values.timezone }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      # Kept 26 hours, so a failure alerts until the next night's run replaces it.
+      ttlSecondsAfterFinished: 93600
+      template:
+        metadata:
+          labels:
+            app: backup
+            component: maintain
+        spec:
+          {{- include "homelab.nodeSelector" (list $ $repo.node) | nindent 10 }}
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          containers:
+            - name: maintain
+              image: {{ $app.resticImage }}
+              command: [sh, /etc/backup/maintain.sh]
+              env:
+                {{- include "homelab.tz" $ | nindent 16 }}
+                - {name: RESTIC_CACHE_DIR, value: /cache}
+                - {name: KEEP_DAILY, value: {{ $app.keep.daily | quote }}}
+                - {name: KEEP_WEEKLY, value: {{ $app.keep.weekly | quote }}}
+                - {name: KEEP_MONTHLY, value: {{ $app.keep.monthly | quote }}}
+                - {name: MIN_FREE_PERCENT, value: {{ $app.minFreePercent | quote }}}
+              envFrom:
+                - secretRef: {name: backup-restic}
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+              volumeMounts:
+                - {name: data, mountPath: /data}
+                - {name: scripts, mountPath: /etc/backup, readOnly: true}
+                - {name: cache, mountPath: /cache}
+          volumes:
+            - name: data
+              {{- toYaml $data | nindent 14 }}
+            - name: scripts
+              configMap: {name: backup-scripts}
+            - name: cache
+              emptyDir: {}
+{{- end }}
+{{- range $role, $src := $app.sources }}
+{{- $node := (index $.Values.nodes $role).name }}
+{{- /* Repository URLs for the nightly job and the toolbox; $(VAR) is expanded by the kubelet. */}}
+{{- $repoEnv := "" }}
+{{- range $src.to }}
+{{- $repoEnv = printf "%s\n- name: REPO_%s\n  value: rest:http://$(NODE):$(REST_PASSWORD)@backup-%s.%s.svc.cluster.local:8000/$(NODE)/" $repoEnv . . $ns }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-{{ $node }}
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $app.schedule | quote }}
+  timeZone: {{ $.Values.timezone }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 93600
+      template:
+        metadata:
+          labels:
+            app: backup
+            component: job
+        spec:
+          {{- include "homelab.nodeSelector" (list $ $role) | nindent 10 }}
+          serviceAccountName: backup
+          automountServiceAccountToken: {{ if $src.postgres }}true{{ else }}false{{ end }}
+          restartPolicy: Never
+          initContainers:
+            # Read-write mounts: SQLite readers of a WAL database need its -shm file.
+            - name: sqlite
+              image: {{ $app.pythonImage }}
+              command: [python3, -I, /etc/backup/snapshot.py]
+              args:
+                {{- range $src.paths }}
+                - {{ . }}
+                {{- end }}
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                {{- range $src.paths }}
+                - {name: host{{ . | replace "/" "-" }}, mountPath: {{ . }}}
+                {{- end }}
+                - {name: stage, mountPath: /var/backups/homelab}
+                - {name: scripts, mountPath: /etc/backup, readOnly: true}
+            {{- if $src.postgres }}
+            - name: postgres
+              image: {{ $app.kubectlImage }}
+              command: [bash, /etc/backup/postgres.sh]
+              env:
+                - {name: NODE, value: {{ $node }}}
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - {name: stage, mountPath: /var/backups/homelab}
+                - {name: scripts, mountPath: /etc/backup, readOnly: true}
+            {{- end }}
+          containers:
+            - name: restic
+              image: {{ $app.resticImage }}
+              command: [sh, /etc/backup/backup.sh]
+              env:
+                {{- include "homelab.tz" $ | nindent 16 }}
+                - {name: NODE, value: {{ $node }}}
+                - {name: RESTIC_CACHE_DIR, value: /cache}
+                - {name: SOURCE_PATHS, value: {{ join " " $src.paths | quote }}}
+                - {name: REPOS, value: {{ join " " $src.to | quote }}}
+                - name: REST_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: backup-rest-users, key: {{ $node }}}
+                {{- $repoEnv | trimPrefix "\n" | nindent 16 }}
+              envFrom:
+                - secretRef: {name: backup-restic}
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 1536Mi
+              volumeMounts:
+                {{- range $src.paths }}
+                - {name: host{{ . | replace "/" "-" }}, mountPath: {{ . }}, readOnly: true}
+                {{- end }}
+                - {name: stage, mountPath: /var/backups/homelab, readOnly: true}
+                - {name: scripts, mountPath: /etc/backup, readOnly: true}
+                - {name: cache, mountPath: /cache}
+          volumes:
+            {{- range $src.paths }}
+            - name: host{{ . | replace "/" "-" }}
+              hostPath: {path: {{ . }}, type: Directory}
+            {{- end }}
+            - name: stage
+              emptyDir: {}
+            - name: cache
+              emptyDir: {}
+            - name: scripts
+              configMap: {name: backup-scripts}
+---
+# Restores (docs/backups.md): scale to 1, exec in, restic restore --target /, scale to 0.
+# The host paths are mounted read-write at their own paths.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backup-toolbox-{{ $node }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 0
+  revisionHistoryLimit: 1
+  selector:
+    matchLabels:
+      app: backup
+      component: toolbox
+      node: {{ $node }}
+  template:
+    metadata:
+      labels:
+        app: backup
+        component: toolbox
+        node: {{ $node }}
+    spec:
+      {{- include "homelab.nodeSelector" (list $ $role) | nindent 6 }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: restic
+          image: {{ $app.resticImage }}
+          command: [sleep, "2147483647"]
+          env:
+            {{- include "homelab.tz" $ | nindent 12 }}
+            - {name: NODE, value: {{ $node }}}
+            - {name: RESTIC_CACHE_DIR, value: /cache}
+            - name: REST_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: backup-rest-users, key: {{ $node }}}
+            {{- $repoEnv | trimPrefix "\n" | nindent 12 }}
+          envFrom:
+            - secretRef: {name: backup-restic}
+          volumeMounts:
+            {{- range $src.paths }}
+            - {name: host{{ . | replace "/" "-" }}, mountPath: {{ . }}}
+            {{- end }}
+            - {name: cache, mountPath: /cache}
+      volumes:
+        {{- range $src.paths }}
+        - name: host{{ . | replace "/" "-" }}
+          hostPath: {path: {{ . }}, type: Directory}
+        {{- end }}
+        - name: cache
+          emptyDir: {}
+{{- end }}
+---
+# The worker's job runs pg_dump inside each database container (kubectl exec).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backup
+  namespace: {{ $ns }}
+automountServiceAccountToken: false
+{{- $dbNamespaces := dict }}
+{{- range $role, $src := $app.sources }}{{ range $src.postgres }}{{ $_ := set $dbNamespaces (index $.Values.apps .app).namespace true }}{{ end }}{{ end }}
+{{- range $dbNs, $_ := $dbNamespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: backup-pg-dump
+  namespace: {{ $dbNs }}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]   # get: kubectl exec over WebSocket
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: backup-pg-dump
+  namespace: {{ $dbNs }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: backup-pg-dump
+subjects:
+  - kind: ServiceAccount
+    name: backup
+    namespace: {{ $ns }}
+{{- end }}

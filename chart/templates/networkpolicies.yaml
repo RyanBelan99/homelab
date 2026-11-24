@@ -15,8 +15,8 @@ nodes; centralbook's host resolves through Pi-hole, so set policy-cidr-match-mod
 {{- end }}
 {{- if .Values.networkPolicies.enabled }}
 {{- $a := .Values.apps }}
-{{- $ns := dict "traefik" $a.traefik.namespace "dashboard" $a.homepage.namespace "media" $a.jellyfin.namespace "auth" $a.keycloak.namespace "pihole" $a.pihole.namespace "crowdsec" $a.crowdsec.namespace "observability" $a.observability.namespace }}
-{{- range $name := list "traefik" "dashboard" "media" "auth" "pihole" "crowdsec" "observability" }}
+{{- $ns := dict "traefik" $a.traefik.namespace "dashboard" $a.homepage.namespace "media" $a.jellyfin.namespace "auth" $a.keycloak.namespace "pihole" $a.pihole.namespace "crowdsec" $a.crowdsec.namespace "observability" $a.observability.namespace "backup" $a.backup.namespace }}
+{{- range $name := list "traefik" "dashboard" "media" "auth" "pihole" "crowdsec" "observability" "backup" }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -187,6 +187,26 @@ spec:
               app: observability
       ports:
         - {port: 9100, protocol: TCP}
+---
+# Backup REST servers: the backup jobs and restore toolboxes in their own namespace only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-servers
+  namespace: {{ $ns.backup }}
+spec:
+  podSelector:
+    matchLabels:
+      app: backup
+      component: server
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: backup
+      ports:
+        - {port: 8000, protocol: TCP}
 ---
 # Media apps: Traefik, Homepage's widgets, and each other (Seerr to Jellyfin and the *arrs,
 # the *arrs to Prowlarr, Jellyfin and the Live TV job to Dispatcharr). SABnzbd is excluded
