@@ -1,0 +1,72 @@
+{{/*
+Cilium: the pod network (native routing on the LAN, no tunnel) and the NetworkPolicy engine,
+with Hubble for flow visibility. k3s runs with flannel, its network policy controller and
+ServiceLB off (server.sh); its kube-proxy stays and serves every Service, so traffic arriving
+on any interface (LAN, tailscale0, the node itself) keeps working.
+Installed by k3s's helm-controller with bootstrap: true, which runs before any CNI exists.
+Pod ranges come from the node objects (ipam kubernetes), so the server keeps 10.42.0.0/24.
+Node IPAM gives each LoadBalancer Service with externalTrafficPolicy Local the IP of the node
+running its pods, as ServiceLB did: Traefik and Pi-hole keep the server's IP.
+Everything under valuesContent, comments included, is part of the HelmChart: any change re-runs
+the install job, which restarts the Cilium agents one node at a time. Running since the
+2026-11-25 cutover (docs/cilium-cutover.md has the runbook and rollback); it needs a kernel with
+BTF, which Raspberry Pi OS's lacks.
+*/}}
+{{- $c := .Values.cilium }}
+{{- if $c.enabled }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  repo: https://helm.cilium.io
+  chart: cilium
+  version: {{ $c.chartVersion }}
+  targetNamespace: kube-system
+  bootstrap: true
+  valuesContent: |-
+    # With flannel-backend none, k3s's containerd uses the default CNI paths, as Cilium does.
+    k8sServiceHost: {{ .Values.nodes.server.ip }}
+    k8sServicePort: 6443
+    kubeProxyReplacement: false
+    routingMode: native
+    autoDirectNodeRoutes: true
+    ipv4NativeRoutingCIDR: {{ .Values.network.podCIDR }}
+    ipam:
+      mode: kubernetes
+    nodeIPAM:
+      enabled: true
+    defaultLBServiceIPAM: nodeipam
+    # Wired NICs only: never tailscale0 or Wi-Fi.
+    devices: {{ toJson $c.devices }}
+    # NetworkPolicy ipBlocks also match the nodes' own IPs (the worker's host resolves through
+    # Pi-hole), as the k3s policy controller did.
+    policyCIDRMatchMode: [nodes]
+    # On the server: the agents need the operator's CRDs before they turn Ready, and in the
+    # cutover the worker is still down when the Pi's agent starts.
+    operator:
+      replicas: 1
+      nodeSelector:
+        kubernetes.io/hostname: {{ .Values.nodes.server.name }}
+    # No Envoy: it is untested on the worker's 16 KiB pages, and nothing here needs L7 policy.
+    l7Proxy: false
+    envoy:
+      enabled: false
+    # Relay and UI on the worker (the Pi's 4 GB is tight). Open the UI on demand:
+    # kubectl -n kube-system port-forward svc/hubble-ui 12000:80, then http://localhost:12000.
+    hubble:
+      enabled: true
+      relay:
+        enabled: true
+        nodeSelector:
+          kubernetes.io/hostname: {{ .Values.nodes.worker.name }}
+      ui:
+        enabled: true
+        nodeSelector:
+          kubernetes.io/hostname: {{ .Values.nodes.worker.name }}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+{{- end }}

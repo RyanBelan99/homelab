@@ -1,7 +1,10 @@
-# Usage: fastlist.py <name> <i.mjh.nz folder> <jmp2.uk stream template> <chno offset>
+# Usage: fastlist.py <name> <i.mjh.nz folder> <jmp2.uk stream template> <group>
+# Writes /m3us/<name>-us.m3u: every playable (non-DRM) US channel, all in the group <group>.
+# Dispatcharr re-reads the file when it changes; its Automap Channelarr plugin turns both
+# groups into channels.
 import gzip, json, os, sys, urllib.request
 
-name, folder, stream, offset = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+name, folder, stream, group = sys.argv[1:5]
 SOURCE = f"https://i.mjh.nz/{folder}/.channels.json.gz"
 REGION = "us"
 MIN_CHANNELS = 100  # a smaller list means the source broke; keep the old file
@@ -12,6 +15,7 @@ with urllib.request.urlopen(req, timeout=60) as resp:
     data = json.loads(gzip.decompress(resp.read()))
 
 channels = data["regions"][REGION]["channels"]
+# Channels with a license_url are DRM-protected and can't play.
 playable = sorted(
     ((cid, ch) for cid, ch in channels.items() if not ch.get("license_url")),
     key=lambda item: item[1]["chno"],
@@ -25,9 +29,9 @@ def attr(value):
 lines = ["#EXTM3U"]
 for cid, ch in playable:
     lines.append(
-        f'#EXTINF:-1 tvg-id="{cid}" tvg-chno="{ch["chno"] + offset}" '
+        f'#EXTINF:-1 tvg-id="{cid}" tvg-chno="{ch["chno"]}" '
         f'tvg-name="{attr(ch["name"])}" tvg-logo="{attr(ch.get("logo", ""))}" '
-        f'group-title="{attr(ch.get("group", ""))}",{ch["name"]}'
+        f'group-title="{attr(group)}",{ch["name"]}'
     )
     lines.append(stream.format(id=cid))
 

@@ -1,6 +1,6 @@
 {{- $app := .Values.apps.livetvPlaylists }}
-{{- $dispatcharr := .Values.apps.dispatcharr }}
-# Builds the Pluto TV and Samsung TV Plus playlists, then syncs Dispatcharr's channels.
+# Builds the Pluto TV and Samsung TV Plus playlists into Dispatcharr's watched folder. Dispatcharr
+# re-reads changed files; its Automap Channelarr plugin makes the channels (docs/host-config.md).
 # Run now: kubectl -n media create job --from=cronjob/livetv-playlists livetv-playlists-manual
 apiVersion: v1
 kind: ConfigMap
@@ -10,8 +10,6 @@ metadata:
 data:
   fastlist.py: |
     {{- .Files.Get "files/livetv/fastlist.py" | nindent 4 }}
-  sync.py: |
-    {{- .Files.Get "files/livetv/sync.py" | nindent 4 }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -27,7 +25,6 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 2
-      ttlSecondsAfterFinished: 86400
       template:
         spec:
           restartPolicy: OnFailure
@@ -37,26 +34,15 @@ spec:
           containers:
             - name: build
               image: {{ $app.image }}
-              # A playlist whose source looks broken keeps its old file; the sync still runs.
+              # A playlist whose source looks broken keeps its old file.
               command:
                 - sh
                 - -c
                 - |
                   rc=0
-                  python3 -I /script/fastlist.py plutotv PlutoTV 'https://jmp2.uk/plu-{id}.m3u8' 0 || rc=1
-                  python3 -I /script/fastlist.py samsungtvplus SamsungTVPlus 'https://jmp2.uk/stvp-{id}' 10000 || rc=1
-                  python3 -I -u /script/sync.py || rc=1
+                  python3 -I /script/fastlist.py plutotv PlutoTV 'https://jmp2.uk/plu-{id}.m3u8' 'Pluto TV' || rc=1
+                  python3 -I /script/fastlist.py samsungtvplus SamsungTVPlus 'https://jmp2.uk/stvp-{id}' 'Samsung TV Plus' || rc=1
                   exit $rc
-              env:
-                - name: DISPATCHARR_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: dispatcharr-api
-                      key: DISPATCHARR_API_KEY
-                - name: DISPATCHARR_URL
-                  value: http://dispatcharr.{{ $dispatcharr.namespace }}.svc.cluster.local:9191
-                - name: POD_CIDR
-                  value: {{ .Values.network.podCIDR }}
               resources:
                 requests:
                   cpu: 50m

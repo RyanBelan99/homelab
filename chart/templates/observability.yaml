@@ -67,7 +67,6 @@ data:
   prometheus.yml: |
     global:
       scrape_interval: 30s
-      evaluation_interval: 30s
     scrape_configs:
       - job_name: prometheus
         static_configs: [{targets: ["localhost:9090"]}]
@@ -176,7 +175,6 @@ metadata:
   namespace: {{ $ns }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   # Prometheus locks its data directory: never two at once.
   strategy:
     type: Recreate
@@ -188,7 +186,8 @@ spec:
       labels:
         app: observability
       annotations:
-        # Restart when the settings or Telegram secrets change (rule edits need a manual restart).
+        # Restart when apps.observability (alerts, dashboards, images) or the Telegram secrets change;
+        # template-only edits (prometheus.yml, the alerting layout) need a manual restart.
         checksum/config: {{ printf "%s%s%s" (toJson $app) ($tg.botToken | default "") $chat | sha256sum | trunc 16 }}
     spec:
       serviceAccountName: observability
@@ -221,7 +220,6 @@ spec:
             - --storage.tsdb.path=/prometheus
             - --storage.tsdb.retention.time={{ $app.retention }}
             - --storage.tsdb.retention.size=4GB
-            - --web.enable-lifecycle
           ports:
             - name: prometheus
               containerPort: 9090
@@ -262,8 +260,6 @@ spec:
               value: "false"
             - name: GF_ANALYTICS_CHECK_FOR_UPDATES
               value: "false"
-            - name: GF_PATHS_PROVISIONING
-              value: /etc/grafana/provisioning
           ports:
             - name: grafana
               containerPort: 3000
@@ -282,8 +278,6 @@ spec:
         - name: kube-state-metrics
           image: {{ $app.kubeStateMetricsImage }}
           args:
-            - --port=8080
-            - --telemetry-port=8081
             - --resources=pods,nodes,deployments,daemonsets,statefulsets,replicasets,jobs,cronjobs,persistentvolumeclaims,namespaces
           resources:
             requests: {cpu: 10m, memory: 32Mi}

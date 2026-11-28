@@ -6,7 +6,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:
@@ -25,8 +24,6 @@ spec:
           image: {{ $app.image }}
           env:
             {{- include "homelab.tz" . | nindent 12 }}
-            - name: LOG_LEVEL
-              value: info
           ports:
             - containerPort: 5055
           readinessProbe:

@@ -29,6 +29,7 @@
 			"svc:dispatcharr": ["tag:homelab"],
 			"svc:auth":        ["tag:homelab"],
 			"svc:grafana":     ["tag:homelab"],
+			"svc:hubble":      ["tag:homelab"],
 		},
 	},
 
@@ -44,7 +45,7 @@
 		// Admins: every app.
 		{
 			"src": ["autogroup:admin"],
-			"dst": ["svc:home", "svc:radarr", "svc:sonarr", "svc:prowlarr", "svc:sabnzbd", "svc:pihole", "svc:dispatcharr", "svc:auth", "svc:grafana"],
+			"dst": ["svc:home", "svc:radarr", "svc:sonarr", "svc:prowlarr", "svc:sabnzbd", "svc:pihole", "svc:dispatcharr", "svc:auth", "svc:grafana", "svc:hubble"],
 			"ip":  ["tcp:443"],
 		},
 		// Admins: kubectl through the operator's API proxy, impersonated as cluster-admin.

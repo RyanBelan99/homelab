@@ -45,7 +45,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:
@@ -131,13 +130,11 @@ spec:
 {{- $tailnet := .Values.secrets.tailnet }}
   kubernetes.yaml: |
     mode: cluster
+    # Ingress discovery is on by default and needs RBAC this chart doesn't grant (no Ingresses here).
     ingress: false
     traefik: true
-    gateway: false
   settings.yaml: |
     title: {{ $app.title }}
-    theme: dark
-    color: slate
     headerStyle: clean
     statusStyle: dot
     hideVersion: true

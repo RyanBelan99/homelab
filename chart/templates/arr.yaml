@@ -1,4 +1,4 @@
-{{/* Radarr and Sonarr: identical apart from name, port and limits. ClusterIPs are pinned for Prowlarr's hostAliases. */}}
+{{/* Radarr and Sonarr: identical apart from name and port. ClusterIPs are pinned for Prowlarr's hostAliases. */}}
 {{- range $name, $port := dict "radarr" 7878 "sonarr" 8989 }}
 {{- $app := index $.Values.apps $name }}
 ---
@@ -9,7 +9,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:
@@ -39,9 +38,19 @@ spec:
               mountPath: /config
             - name: data
               mountPath: /data
+            {{- if $.Values.storage.mediaOverflow.enabled }}
+            # The extra media disk, a second root folder (imports to it copy across disks).
+            - name: overflow
+              mountPath: /data/overflow
+            {{- end }}
       volumes:
         {{- include "homelab.configVolume" (list $ "config" $name) | nindent 8 }}
         {{- include "homelab.dataVolume" (list $ "data" "") | nindent 8 }}
+        {{- if $.Values.storage.mediaOverflow.enabled }}
+        - name: overflow
+          persistentVolumeClaim:
+            claimName: media-overflow
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

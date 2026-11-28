@@ -40,7 +40,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:
@@ -57,8 +56,6 @@ spec:
           image: {{ $app.image }}
           env:
             {{- include "dispatcharr.baseEnv" . | nindent 12 }}
-            - name: DISPATCHARR_LOG_LEVEL
-              value: info
             {{- include "dispatcharr.backendEnv" . | nindent 12 }}
           ports:
             - name: web
@@ -73,10 +70,6 @@ spec:
             tcpSocket:
               port: 9191
             periodSeconds: 15
-          livenessProbe:
-            tcpSocket:
-              port: 9191
-            periodSeconds: 60
           resources:
             requests:
               cpu: 200m
@@ -93,19 +86,18 @@ spec:
             {{- include "dispatcharr.baseEnv" . | nindent 12 }}
             - name: DISPATCHARR_PORT
               value: "9191"
-            - name: DISPATCHARR_LOG_LEVEL
-              value: info
             {{- include "dispatcharr.backendEnv" . | nindent 12 }}
             - name: DJANGO_SETTINGS_MODULE
               value: dispatcharr.settings
             - name: PYTHONUNBUFFERED
               value: "1"
+          # 0.34.1 runs up to 6 autoscaled workers at about 150 MB each; at 1Gi it sat at the limit.
           resources:
             requests:
               cpu: 50m
               memory: 256Mi
             limits:
-              memory: 1Gi
+              memory: 2Gi
           volumeMounts:
             - name: data
               mountPath: /data

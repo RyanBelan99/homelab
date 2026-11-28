@@ -109,8 +109,8 @@ Usage: include "homelab.gluetun" (dict "root" $ "image" "..." "secret" "..." "en
 
 {{/*
 OIDC client secret for an app key: the stored value if the oidc-clients Secret has it,
-else generated once per render and cached on .Values, so Keycloak's copy and the app's
-oauth2-proxy copy always match. Usage: include "homelab.oidcClientSecret" (list $ "homepage")
+else generated once per render and cached on .Values, so Keycloak's copy and the shared
+oauth2-proxy's copy always match. Usage: include "homelab.oidcClientSecret" (list $ "homepage")
 */}}
 {{- define "homelab.oidcClientSecret" -}}
 {{- $root := index . 0 -}}

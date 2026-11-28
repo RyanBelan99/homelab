@@ -6,7 +6,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:
@@ -42,10 +41,20 @@ spec:
             - name: media
               mountPath: /data/media
               readOnly: true
+            {{- if .Values.storage.mediaOverflow.enabled }}
+            - name: overflow
+              mountPath: /data/overflow
+              readOnly: true
+            {{- end }}
       volumes:
         {{- include "homelab.configVolume" (list . "config" "jellyfin/config") | nindent 8 }}
         {{- include "homelab.configVolume" (list . "cache" "jellyfin/cache") | nindent 8 }}
         {{- include "homelab.dataVolume" (list . "media" "media") | nindent 8 }}
+        {{- if .Values.storage.mediaOverflow.enabled }}
+        - name: overflow
+          persistentVolumeClaim:
+            claimName: media-overflow
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
