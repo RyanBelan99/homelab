@@ -10,6 +10,7 @@ access, and a single public port (443) guarded by CrowdSec.
 ![Tailscale](https://img.shields.io/badge/Tailscale-Services-242424?logo=tailscale&logoColor=white)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-26.04-e95420?logo=ubuntu&logoColor=white)
 ![Fedora Asahi](https://img.shields.io/badge/Fedora-Asahi-51a2da?logo=fedora&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
 **[Services](#-services)** · **[Architecture](#-architecture)** · **[Decisions](#-key-decisions)** ·
 **[Security](#-security-model)** · **[Setup](#-setup-walkthrough)** · **[Operations](#-operations)** ·
@@ -295,3 +296,7 @@ Built on [k3s](https://k3s.io), [Cilium](https://cilium.io), [Traefik](https://t
 [gluetun](https://github.com/qdm12/gluetun), [TRaSH Guides](https://trash-guides.info) and the
 [Home Operations](https://github.com/home-operations) community. Changes were planned and run with
 Claude Code as the operator under my approval; the runbooks record who ran each step.
+
+## 📜 License
+
+[MIT](LICENSE)
