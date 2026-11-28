@@ -2,7 +2,7 @@
 
 Why: Cilium needs a kernel with BTF; Raspberry Pi OS's has none, Ubuntu's Raspberry Pi kernel
 does. Done on 2026-11-24: the server boots **Ubuntu Server 26.04.1 LTS from its SD card**, restored
-as the same cluster (Cilium followed the same day: [cilium-cutover.md](cilium-cutover.md)). The same
+as the same cluster (the Cilium cutover followed on 2026-11-25: [cilium-cutover.md](cilium-cutover.md)). The same
 steps rebuild it from scratch on any boot media.
 
 Expect the whole front door down while the Pi is: Traefik (home.arpa, tailscale serve, public
