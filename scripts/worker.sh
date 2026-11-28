@@ -34,9 +34,7 @@ echo "== ssh: keys only =="
 cat > /etc/ssh/sshd_config.d/10-hardening.conf <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-GSSAPIAuthentication no
 PermitRootLogin no
-X11Forwarding no
 EOF
 chmod 600 /etc/ssh/sshd_config.d/10-hardening.conf
 restorecon /etc/ssh/sshd_config.d/10-hardening.conf
@@ -45,6 +43,9 @@ sshd -t && systemctl reload sshd
 echo "== no Cockpit: its password login on :9090 would be the only one on the LAN =="
 systemctl disable --now cockpit.socket cockpit.service 2>/dev/null || true
 firewall-cmd --permanent --remove-service=cockpit >/dev/null 2>&1 || true
+
+echo "== headless: no mDNS, Bluetooth or modem manager =="
+systemctl disable --now avahi-daemon.socket avahi-daemon.service bluetooth.service ModemManager.service 2>/dev/null || true
 firewall-cmd --reload >/dev/null
 
 echo "== daily security updates, no reboots =="

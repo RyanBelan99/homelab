@@ -8,3 +8,6 @@ CREDENTIALS.txt
 backups/
 *.zip
 __pycache__/
+
+# Personal field guide: names the tailnet, never committed.
+centralpi-field-guide.html

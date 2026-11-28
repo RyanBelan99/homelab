@@ -13,7 +13,6 @@ spec:
   valuesContent: |-
     ports:
       web:
-        exposedPort: 80
         # tailscale serve on the node sets X-Forwarded-For; trust only the node.
         forwardedHeaders:
           trustedIPs:
@@ -22,7 +21,7 @@ spec:
       websecure:
         expose:
           default: {{ .Values.public.enabled }}
-        # Clients connect directly (router forward, ServiceLB with Local policy): trust no
+        # Clients connect directly (router forward, Cilium Node IPAM with Local policy): trust no
         # X-Forwarded-* here, so Traefik and Jellyfin see the real client IP.
     {{- if .Values.public.enabled }}
     # acme.json survives restarts; Let's Encrypt limits re-issuing the same name.
@@ -74,13 +73,9 @@ spec:
     {{- end }}
     service:
       spec:
-        type: LoadBalancer
         externalTrafficPolicy: Local
     nodeSelector:
       kubernetes.io/hostname: {{ (index .Values.nodes $app.node).name }}
-    ingressClass:
-      enabled: true
-      isDefaultClass: true
     # ~150Mi before the CrowdSec plugin; plugins run in an interpreter and add to that.
     resources:
       requests:

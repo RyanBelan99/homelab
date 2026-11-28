@@ -54,3 +54,47 @@ spec:
     requests:
       storage: 1Gi
 {{- end }}
+{{- with .Values.storage.mediaOverflow }}{{ if .enabled }}
+{{- $media := $.Values.apps.jellyfin }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: media-overflow
+  {{- include "homelab.keepAnnotation" $ | nindent 2 }}
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-config
+  claimRef:
+    namespace: {{ $media.namespace }}
+    name: media-overflow
+  local:
+    # A block device: the kubelet mounts its ext4 filesystem. It formats the device only if blkid
+    # finds no filesystem on it, so point this only at the labeled stick, never at a raw disk.
+    path: {{ .device }}
+    fsType: ext4
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [{{ (index $.Values.nodes $media.node).name }}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media-overflow
+  namespace: {{ $media.namespace }}
+  {{- include "homelab.keepAnnotation" $ | nindent 2 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-config
+  volumeName: media-overflow
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}{{ end }}

@@ -1,0 +1,51 @@
+# Dummy secrets so the chart renders and lints without the real secrets/secrets.yaml:
+#   helm template homelab chart -f chart/ci/example-values.yaml -n homelab
+#   helm lint chart -f chart/ci/example-values.yaml
+# Same keys as secrets.example.yaml. Every value is a placeholder: never deploy with this file.
+secrets:
+  tailnet: tail0000.ts.net
+
+  vpn:
+    sabnzbd:
+      VPN_SERVICE_PROVIDER: protonvpn
+      WIREGUARD_PRIVATE_KEY: x
+      WIREGUARD_ADDRESSES: 10.2.0.2/32
+      SERVER_COUNTRIES: United States
+    prowlarr:
+      VPN_SERVICE_PROVIDER: protonvpn
+      WIREGUARD_PRIVATE_KEY: x
+      WIREGUARD_ADDRESSES: 10.2.0.2/32
+      SERVER_COUNTRIES: United States
+    protonExit:
+      VPN_SERVICE_PROVIDER: protonvpn
+      WIREGUARD_PRIVATE_KEY: x
+      WIREGUARD_ADDRESSES: 10.2.0.2/32
+      SERVER_COUNTRIES: United States
+
+  tailscale:
+    protonExitAuthKey: tskey-auth-x
+    operatorClientId: x
+    operatorClientSecret: x
+
+  dispatcharr:
+    dbPassword: x
+
+  publicDomain: example.duckdns.org
+  publicDnsToken: x
+
+  # Optional in secrets.example.yaml; set here so their template branches render too.
+  crowdsec:
+    enrollKey: x
+  telegram:
+    botToken: x
+    chatId: 123456789
+
+  backup:
+    resticPassword: x
+
+  homepage:
+    RADARR_KEY: x
+    SONARR_KEY: x
+    PROWLARR_KEY: x
+    SABNZBD_KEY: x
+    JELLYFIN_KEY: x

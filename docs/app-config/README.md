@@ -1,9 +1,9 @@
-# App config snapshots
+# 📸 App config snapshots
 
 Reference copies of the config files that hold settings the chart doesn't manage, taken
 2026-11-18 from the running apps. Nothing applies these automatically: after a rebuild or a
 wiped config, compare with the live file and copy the settings you need by hand. The intent
-of each setting is in [`host-config.md`](../host-config.md#app-settings-outside-the-chart).
+of each setting is in [`host-config.md`](../host-config.md#-app-settings-outside-the-chart).
 
 Redacted before committing: API keys, passwords and hashes, tokens, notification keys,
 emails, and Jellyfin's server ID (`REDACTED`); the tailnet and public names (`<tailnet>`,
