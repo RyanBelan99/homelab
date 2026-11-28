@@ -233,7 +233,6 @@ metadata:
   namespace: {{ $ns }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:
@@ -480,7 +479,6 @@ metadata:
   namespace: {{ $ns }}
 spec:
   replicas: 0
-  revisionHistoryLimit: 1
   selector:
     matchLabels:
       app: backup

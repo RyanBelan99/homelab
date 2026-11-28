@@ -62,7 +62,6 @@ data:
         "directAccessGrantsEnabled" false
         "implicitFlowEnabled" false
         "serviceAccountsEnabled" false
-        "fullScopeAllowed" false
         "rootUrl" $url
         "redirectUris" (list (printf "%s/oauth2/callback" $url))
         "webOrigins" (list $url)
@@ -78,13 +77,10 @@ data:
         "realm" "homelab"
         "displayName" "Homelab"
         "enabled" true
-        "sslRequired" "external"
         "registrationAllowed" false
-        "resetPasswordAllowed" false
-        "loginWithEmailAllowed" true
         "bruteForceProtected" true
-        "failureFactor" 10
-        "permanentLockout" false
+        "ssoSessionIdleTimeout" $app.sso.session.idleSeconds
+        "ssoSessionMaxLifespan" $app.sso.session.maxSeconds
         "groups" (list (dict "name" "admins") (dict "name" "members"))
         "clients" $clientDefs
       | toPrettyJson | nindent 4 }}
@@ -96,7 +92,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:

@@ -9,7 +9,6 @@ metadata:
   namespace: {{ $app.namespace }}
 spec:
   replicas: 1
-  revisionHistoryLimit: 3
   strategy:
     type: Recreate
   selector:

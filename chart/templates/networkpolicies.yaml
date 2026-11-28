@@ -1,12 +1,12 @@
 {{/*
 Ingress allow lists, one namespace at a time: each namespace denies everything in, then
 allows only the flows its apps need (mapped from live connection tracking). Egress stays
-open. Health probes from the node need no rule: k3s's policy engine and Cilium both let a
-node reach its own pods. Plain networking.k8s.io/v1 objects, so they carry over to Cilium.
+open. Health probes from the node need no rule: Cilium lets a node reach its own pods.
+Plain networking.k8s.io/v1 objects, enforced by Cilium (k3s's policy controller is off).
 Not covered: kube-system, tailscale and vpn-exit (tailnet peers reach their proxies
 directly).
-Cilium (Phase 3b): an ipBlock there matches only addresses outside the cluster, not other
-nodes; centralbook's host resolves through Pi-hole, so set policy-cidr-match-mode: nodes.
+Cilium: an ipBlock there matches addresses outside the cluster and, with policyCIDRMatchMode
+nodes (cilium.yaml), the nodes; never pods. A policy that should admit pods names them.
 */}}
 {{- define "homelab.fromNamespace" -}}
 - namespaceSelector:
@@ -28,7 +28,8 @@ spec:
   policyTypes: [Ingress]
 {{- end }}
 ---
-# Traefik: the front door, from anywhere (LAN, tailnet via tailscale serve, the router's 443).
+# Traefik: the front door, from anywhere (LAN, tailnet via tailscale serve, the router's 443,
+# and pods that call an app by its public or tailnet name).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -42,6 +43,7 @@ spec:
   ingress:
     - from:
         - ipBlock: {cidr: 0.0.0.0/0}
+        - namespaceSelector: {}
       ports:
         - {port: 8000, protocol: TCP}
         - {port: 8443, protocol: TCP}
@@ -209,8 +211,8 @@ spec:
         - {port: 8000, protocol: TCP}
 ---
 # Media apps: Traefik, Homepage's widgets, and each other (Seerr to Jellyfin and the *arrs,
-# the *arrs to Prowlarr, Jellyfin and the Live TV job to Dispatcharr). SABnzbd is excluded
-# here and gets its own, narrower rule below.
+# the *arrs to Prowlarr, Jellyfin to Dispatcharr). SABnzbd is excluded here and gets its own,
+# narrower rule below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

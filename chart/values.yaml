@@ -5,27 +5,37 @@ timezone: America/Los_Angeles
 
 # Host account that owns the app data on the nodes.
 admin:
-  user: rbelan
   uid: 1000
   gid: 1000
 
 network:
   lanCIDR: 192.168.0.0/24
   podCIDR: 10.42.0.0/16
-  podGateway: 10.42.0.1
+  # The server's Cilium router (cilium_host) IP: tailscale serve traffic reaches Traefik from it, so
+  # Traefik trusts its X-Forwarded-For. kubectl get ciliumnode <server> -o
+  # jsonpath='{.spec.addresses[?(@.type=="CiliumInternalIP")].ip}'; recheck after a server reboot.
+  podGateway: 10.42.0.12
   # The server's pod range, where Traefik runs (kubectl get node <server> -o jsonpath='{.spec.podCIDR}').
   # Apps that trust Traefik's sign-in headers trust this range.
   serverPodCIDR: 10.42.0.0/24
   serviceCIDR: 10.43.0.0/16
   localDomain: home.arpa
 
-# server: k3s control plane, ServiceLB, front door. worker: heavy apps.
+# server: k3s control plane, front door (Cilium Node IPAM gives Traefik and Pi-hole its IP). worker: heavy apps.
 nodes:
   server:
     name: centralpi
     ip: 192.168.0.34
   worker:
     name: centralbook
+
+# Pod network and NetworkPolicy engine (cilium.yaml); k3s's kube-proxy still serves Services.
+# On since the 2026-11-25 cutover (docs/cilium-cutover.md: runbook and rollback); needs a kernel with BTF.
+# k3s runs with flannel-backend none, so enabled: false removes the only pod network: roll back by the runbook only.
+cilium:
+  enabled: true
+  chartVersion: 1.20.4
+  devices: [eth+, enu+, enp+, eno+]
 
 paths:
   config: /mnt/config
@@ -53,6 +63,12 @@ storage:
     # Media: shared by Radarr, Sonarr and SABnzbd (one claim, one node); Jellyfin reads media/.
     - {app: radarr, base: data, path: ""}
     - {app: jellyfin, base: data, path: media}
+  # Extra media disk: the ext4 USB stick labeled homelab-data, plugged into the media node, at
+  # /data/overflow in Jellyfin (read-only), Radarr and Sonarr. The kubelet mounts it by label and
+  # never formats it. Off until the stick is plugged in there.
+  mediaOverflow:
+    enabled: false
+    device: /dev/disk/by-label/homelab-data
 
 # Ingress allow lists per namespace (networkpolicies.yaml).
 networkPolicies:
@@ -90,9 +106,9 @@ apps:
       widget:
         type: pihole
         version: 6
+        # No key: Pi-hole has no password (Keycloak guards its page), and a key makes the widget
+        # sign in to a session with no lifetime, which fails ("Cache timeout must be a positive number").
         url: http://pihole-web.pihole.svc.cluster.local
-        keyVar: PIHOLE_KEY
-
 
   traefik:
     namespace: traefik
@@ -131,6 +147,17 @@ apps:
         url: http://crowdsec-service.crowdsec.svc.cluster.local:8080
         username: homepage
         passwordVar: CROWDSEC_PASSWORD
+
+  # Hubble UI: Cilium's network flows, from the hubble-ui Service the Cilium chart creates in
+  # kube-system (cilium.yaml). Only the route and the tile come from here; nothing is deployed.
+  hubble:
+    namespace: kube-system
+    route: {host: hubble, service: hubble-ui, port: 80, lan: false}
+    dashboard:
+      title: Hubble
+      icon: cilium.svg
+      description: Cilium network flows and drops
+      podSelector: k8s-app=hubble-ui
 
   # Metrics, dashboards and alerts: Prometheus, Grafana and kube-state-metrics in one pod, plus
   # a node-exporter per node. Alerts go to Telegram from Grafana (secrets.telegram).
@@ -291,7 +318,6 @@ apps:
     namespace: tailscale
     node: server
     chartVersion: 1.104.4
-    hostname: tailscale-operator
     dashboard:
       title: Tailscale operator
       icon: tailscale.svg
@@ -317,7 +343,7 @@ apps:
   jellyfin:
     namespace: media
     node: worker
-    image: jellyfin/jellyfin:latest
+    image: jellyfin/jellyfin:12.4
     route: {host: jellyfin, service: jellyfin, port: 8096}
     # Live TV guide artwork (per programme, about 1 GB a day) older than this is deleted nightly.
     livetvArtworkDays: 3
@@ -353,7 +379,8 @@ apps:
   dispatcharr:
     namespace: media
     node: worker
-    image: ghcr.io/dispatcharr/dispatcharr@sha256:96bc548978c68e684677da7895692eeeefb7f0b2edfa38311dac2b702c61d236
+    # 0.34.1, pinned by digest.
+    image: ghcr.io/dispatcharr/dispatcharr@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195
     postgresImage: postgres:17.11-trixie
     redisImage: redis:8.8.4-trixie
     route: {host: dispatcharr, service: dispatcharr, port: 9191, lan: false}
@@ -373,6 +400,7 @@ apps:
     namespace: media
     node: worker
     image: lscr.io/linuxserver/radarr:latest
+    # Fixed Service IP (inside network.serviceCIDR): Prowlarr's hostAliases point here, since gluetun's DNS can't resolve cluster names.
     clusterIP: 10.43.23.177
     route: {host: radarr, service: radarr, port: 7878, lan: false}
     dashboard:
@@ -404,7 +432,7 @@ apps:
     namespace: media
     node: worker
     image: lscr.io/linuxserver/prowlarr:latest
-    gluetunImage: qmcgaw/gluetun:latest
+    gluetunImage: qmcgaw/gluetun:v3.41.3
     route: {host: prowlarr, service: prowlarr, port: 9696, lan: false}
     dashboard:
       title: Prowlarr
@@ -421,7 +449,7 @@ apps:
     namespace: media
     node: worker
     image: lscr.io/linuxserver/sabnzbd:latest
-    gluetunImage: qmcgaw/gluetun:latest
+    gluetunImage: qmcgaw/gluetun:v3.41.3
     route: {host: sabnzbd, service: sabnzbd, port: 8080, lan: false}
     dashboard:
       title: SABnzbd
@@ -463,7 +491,14 @@ apps:
       # created; a client added here later must also be added in the console.
       clients: [homepage]
       # Apps behind Keycloak sign-in (one shared oauth2-proxy + forward auth, admins only).
-      protect: [homepage, prowlarr, radarr, sonarr, sabnzbd, pihole, dispatcharr, observability]
+      protect: [homepage, prowlarr, radarr, sonarr, sabnzbd, pihole, dispatcharr, observability, hubble]
+      # Sign-in lifetime for the admin apps. Keycloak ends the session after idleSeconds without
+      # use or maxSeconds in all; oauth2-proxy rechecks with Keycloak every refreshSeconds, so
+      # an ended or revoked session signs you out within that time.
+      session:
+        idleSeconds: 1800      # 30 min
+        maxSeconds: 28800      # 8 h
+        refreshSeconds: 300    # 5 min
     dashboard:
       title: Keycloak
       sidecars: [postgres]
@@ -476,7 +511,7 @@ dashboard:
   groups:
     - {name: Infrastructure, columns: 2, tiles: [pihole, ddnsUpdater]}
     - {name: Security, columns: 4, tiles: [keycloak, sso, crowdsec, crowdsecAgents]}
-    - {name: Cluster, columns: 4, tiles: [observability, traefik, coredns, metricsServer, localPath, tailscaleOperator, protonExit, nodeExporter]}
+    - {name: Cluster, columns: 4, tiles: [observability, hubble, traefik, coredns, metricsServer, localPath, tailscaleOperator, protonExit, nodeExporter]}
     - {name: Media, columns: 3, tiles: [jellyfin, seerr, dispatcharr]}
     - {name: Automation, columns: 4, tiles: [radarr, sonarr, prowlarr, sabnzbd]}
   extras:

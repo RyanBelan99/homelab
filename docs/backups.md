@@ -125,11 +125,13 @@ mkdir -p /mnt/config/keycloak/postgres /mnt/config/dispatcharr/postgres /mnt/con
 Scale the apps up, load the Postgres dumps as above, then un-suspend the job.
 
 **Server rebuild:** the toolbox needs a running cluster, so a dead server is restored with
-restic on the host. Install restic, then read the server's snapshot straight from the stick
+restic on the host. The backup holds no Tailscale state or SSH host keys: put `/var/lib/tailscale`
+back before the last `server.sh` ([pi-ubuntu-move.md](pi-ubuntu-move.md) steps 1 and 5), or delete
+the old `centralpi` in the Tailscale admin console first, or it joins as `centralpi-1`. Install restic, then read the server's snapshot straight from the stick
 (the repository is the folder; the password is the one you saved):
 
 ```bash
-sudo STOP_BEFORE_K3S=1 scripts/server.sh
+sudo STOP_BEFORE_K3S=1 scripts/server.sh   # wait for "== host ready", then Ctrl-C (the job keeps running)
 sudo apt-get install -y restic
 sudo mkdir -p /media/backup && sudo mount -o ro LABEL=homelab-backup /media/backup
 sudo restic -r /media/backup/centralpi snapshots --no-lock   # read-only mount: no lock
@@ -140,8 +142,11 @@ sudo umount /media/backup
 sudo scripts/server.sh
 ```
 
-If the stick is gone too, use the worker's copy: `/mnt/config/backup-repo/centralpi` on the
-worker, with restic installed there.
+If the stick is gone too, use the worker's copy: on the worker, `sudo dnf install -y restic`, then
+`sudo restic -r /mnt/config/backup-repo/centralpi restore <snapshot-id> --target /var/tmp/centralpi-restore
+--include /var/lib/rancher/k3s --include /etc/rancher --include /mnt/config --include /var/backups/homelab`
+(not `/tmp`: on Fedora it is RAM), copy that tree to the Pi as root (`rsync -aHAX --numeric-ids`), and go
+on from the `rm -f` line there. Never restore it with `--target /` on the worker.
 
 ## 🧪 Restore drill
 
