@@ -1,87 +1,107 @@
 # 🏠 homelab
 
-A two-node [k3s](https://k3s.io) cluster run entirely as code: a Raspberry Pi 4 on Ubuntu and a
-MacBook Pro M1 Pro on Fedora Asahi, one Helm chart, Cilium networking, Tailscale-only admin
-access, and a single public port (443) guarded by CrowdSec.
-
+<!-- On upgrade, update k3s (scripts/server.sh) and Cilium (values.yaml). -->
 ![k3s](https://img.shields.io/badge/k3s-v1.36.2-ffc61c?logo=k3s&logoColor=black)
 ![Cilium](https://img.shields.io/badge/Cilium-1.20.4-f8c517?logo=cilium&logoColor=black)
-![Helm](https://img.shields.io/badge/Helm-4-0f1689?logo=helm&logoColor=white)
-![Tailscale](https://img.shields.io/badge/Tailscale-Services-242424?logo=tailscale&logoColor=white)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-26.04-e95420?logo=ubuntu&logoColor=white)
 ![Fedora Asahi](https://img.shields.io/badge/Fedora-Asahi-51a2da?logo=fedora&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
-**[Services](#-services)** · **[Architecture](#-architecture)** · **[Decisions](#-key-decisions)** ·
-**[Security](#-security-model)** · **[Setup](#-setup-walkthrough)** · **[Operations](#-operations)** ·
-**[Lessons](#-lessons-learned)**
+A two-node k3s cluster at home, run entirely as code: a Raspberry Pi 4 and a
+MacBook Pro M1 Pro, both arm64, deployed from one Helm chart. It serves a media
+library and live TV to the household. Cilium runs the pod network, and every
+administration app is reachable only over a private Tailscale network, called a
+tailnet. The router forwards one port, TCP 443, to Traefik, which checks the two
+public routes with a CrowdSec bouncer.
 
-## 🎯 Principles
+The server's move to Ubuntu and the pod network's move to Cilium ran from
+written runbooks with stop conditions and a rollback, and two AI reviewers
+judged each of the 313 settings that differ from their defaults.
 
-- **One source of truth.** Every service is a template in one Helm chart, driven by one values
-  file and one gitignored secrets file. Nodes, IPs, paths, images and routes change in one place.
-- **Nothing exposed but what must be.** Admin apps live only on the tailnet. The router forwards
-  one port, TCP 443, for the two public media names, behind CrowdSec and rate limits.
-- **One sign-in.** Every admin app sits behind Keycloak through one shared oauth2-proxy, including
-  apps with no login of their own.
-- **Every setting earns its place.** All 313 non-default settings were audited by two independent
-  reviewers ([report](docs/settings-audit-2026-11-25.md)); most of the redundant ones were removed.
-- **Changes are rehearsed, verified and reversible.** Migrations run from written runbooks with abort
-  checks and a rollback ([Ubuntu move](docs/pi-ubuntu-move.md), [Cilium cutover](docs/cilium-cutover.md)),
-  and backups are append-only with restore steps per app.
+For every doc in the repository, grouped by purpose, see the [docs
+index](docs/README.md).
 
-## 📊 At a glance
+<a id="what-runs-on-it"></a>
 
-| | |
-|---|---|
-| Nodes | 2 (arm64): server and worker |
-| Kubernetes objects from one chart | 186, including 18 Deployments, 7 CronJobs, 19 NetworkPolicies, 15 IngressRoutes |
-| Tailscale Services | 12, one per app, granted per role |
-| Open router ports | 1 (TCP 443) |
-| Alert rules | 11, sent to Telegram with the measured value |
-| Backup copies | 2 append-only restic repositories, nightly, both nodes |
-| Settings audited | 313, each by two reviewers |
+## 🧩 What runs on it
 
-## 🖥️ Hardware
+<a id="hardware"></a>
 
-| Role | Machine | OS | Runs |
-|---|---|---|---|
-| Server | Raspberry Pi 4, 4 GB, SD card + USB backup stick | Ubuntu Server 26.04 LTS | k3s control plane, the front door (Traefik, Pi-hole, CrowdSec, Tailscale subnet router and exit nodes) |
-| Worker | MacBook Pro M1 Pro, 10 cores, 16 GB, NVMe | Fedora Asahi Server (16 KiB pages) | Media, identity, observability; laptop kept on AC with an 80% charge limit and power-loss alerts |
-| Network | Home router, wired LAN | | Forwards TCP 443 to the server; nothing else |
+### Hardware
 
-## 🧩 Services
+*   Server: a Raspberry Pi 4 with 4 GB of RAM, an SD card, and a USB backup
+    stick, on Ubuntu Server 26.04 LTS. It runs the k3s control plane and the
+    front door: Traefik, Pi-hole, CrowdSec, and the Tailscale subnet router and
+    exit nodes.
+*   Worker: a MacBook Pro M1 Pro with 16 GB of RAM and NVMe storage, on Fedora
+    Asahi Server. It runs media, identity, and observability. It stays on AC
+    power with the lid switch ignored, an 80% charge limit, and power-loss
+    alerts.
+*   Network: a home router and a wired local area network (LAN). The router
+    forwards only TCP port 443, to the server.
 
-**What people use**
+<a id="apps"></a>
 
-| App | Purpose | Access | Runs on |
-|---|---|---|---|
-| Jellyfin 12.4 | Media server with live TV | Public, tailnet members, LAN | Worker |
-| Seerr 3.5 | Request movies and shows | Public, tailnet members, LAN | Worker |
-| Dispatcharr 0.34 | Free live TV channels (Pluto TV, Samsung TV Plus) for Jellyfin, with failover streams | Admins | Worker |
-| Homepage | Dashboard with live pod status and app widgets | Admins | Any node |
-| proton-exit | Tailscale exit node that leaves through ProtonVPN | Tailnet members | Server |
+### Apps
 
-**The platform underneath**
+| App         | Purpose                                      | Access                       | Node     |
+| ----------- | -------------------------------------------- | ---------------------------- | -------- |
+| Jellyfin    | Media server with live TV                    | Public, tailnet members, LAN | Worker   |
+| Seerr       | Requests for movies and shows                | Public, tailnet members, LAN | Worker   |
+| Dispatcharr | Free live TV channels for Jellyfin           | Administrators               | Worker   |
+| Homepage    | Dashboard with pod status and app widgets    | Administrators               | Any node |
+| proton-exit | Tailscale exit node that leaves by ProtonVPN | Tailnet members              | Server   |
 
-| Layer | Tool | Runs on | Why it's here |
-|---|---|---|---|
-| Kubernetes | k3s v1.36.2 | Both | Single binary that fits a 4 GB Pi; its helm-controller installs the pinned charts below |
-| Network | Cilium 1.20.4 + Hubble | Both (UI on worker) | eBPF NetworkPolicy and flow visibility; native routing, no tunnel ([ADR 0005](docs/adr/0005-cilium.md)) |
-| Ingress | Traefik (chart 41.7.1) | Server | Hostname routing, forward auth, rate limits, Let's Encrypt over DNS-01 |
-| DNS | Pi-hole + unbound | Server | Ad blocking for LAN and tailnet; upstream only over DNS-over-TLS ([ADR 0011](docs/adr/0011-pihole-unbound-dot.md)) |
-| Remote access | Tailscale Services, subnet router, operator | Server | Per-app access by role, no open admin ports; kubectl by Tailscale identity ([ADR 0002](docs/adr/0002-tailscale-admin-access.md)) |
-| Identity | Keycloak 26.8 + oauth2-proxy 7.15 | Worker | One sign-in and session policy for every admin app ([ADR 0009](docs/adr/0009-keycloak-shared-oauth2-proxy.md)) |
-| Intrusion prevention | CrowdSec (chart 0.24.3) | Both | Bans abusive IPs on the public names, with a Telegram message per ban ([ADR 0010](docs/adr/0010-crowdsec-public-only.md)) |
-| Observability | Prometheus 3.15, Grafana 13.3, kube-state-metrics, node-exporter | Worker (exporter on both) | Dashboards and 11 alert rules (disk, temperature, battery, certificates, backups, crash loops) |
-| Backups | restic 0.19 + rest-server 0.14 | Both | Nightly, encrypted, append-only, two copies ([ADR 0008](docs/adr/0008-restic-append-only.md)) |
-| Media automation | Radarr, Sonarr, Prowlarr, SABnzbd | Worker | Usenet downloads and indexers, each behind its own VPN kill switch ([ADR 0007](docs/adr/0007-usenet-behind-vpn.md)) |
-| Public name | ddns-updater + a free dynamic-DNS name | Server | Keeps the name on the home IP ([ADR 0003](docs/adr/0003-letsencrypt-dns01.md)) |
+Dispatcharr pulls channels from Pluto TV and Samsung TV Plus, with failover
+streams.
 
-## 🗺️ Architecture
+<a id="platform"></a>
 
-**How traffic gets in.** Public clients reach two names through the router; everyone else comes in
-over the tailnet, where each app is its own Tailscale Service.
+### Platform
+
+The `chart/values.yaml` file and the `scripts/server.sh` script pin the chart
+and k3s versions and most image versions. Five images still float on `:latest`,
+as listed in [Known limitations](#known-limitations).
+
+*   Kubernetes: k3s, a single binary that fits the 4 GB Pi. Its helm-controller
+    installs the pinned charts, and the whole cluster is one Helm chart.
+*   Pod network: Cilium with Hubble gives eBPF NetworkPolicy and flow
+    visibility. It uses native routing and no tunnel. The Hubble UI runs on the
+    worker.
+*   Ingress: Traefik on the server handles hostname routing, forward auth, rate
+    limits, and Let's Encrypt certificates over DNS-01.
+*   DNS: Pi-hole and unbound on the server. They block ads for the LAN and the
+    tailnet, and send upstream queries only over DNS-over-TLS.
+*   Remote access: Tailscale Services, a subnet router, and the Tailscale
+    operator on the server. The tailnet policy grants each app by role, and the
+    `kubectl` command authenticates by Tailscale identity.
+*   Identity: Keycloak and one shared oauth2-proxy on the worker give one
+    sign-in to every administration app.
+*   Intrusion prevention: CrowdSec on both nodes. It bans abusive IP addresses
+    on the public names and sends a Telegram message for each ban.
+*   Observability: Prometheus, Grafana, and kube-state-metrics on the worker,
+    with node-exporter on both nodes. Eleven Grafana alert rules cover node and
+    app health, disk, temperature, battery, certificates, backups, crash loops,
+    cluster metrics, and the CrowdSec agents, and send to Telegram.
+*   Backups: restic to append-only REST servers, nightly and encrypted, with two
+    copies. For the schedule, see [Backups](#backups).
+*   Media automation: Radarr, Sonarr, Prowlarr, and SABnzbd on the worker find
+    and download media through Usenet indexers. SABnzbd and Prowlarr each run
+    behind their own gluetun VPN sidecar, whose firewall blocks all traffic if
+    the tunnel drops.
+*   Public name: ddns-updater on the server keeps a free dynamic-DNS name on the
+    home IP address.
+
+<a id="how-traffic-gets-in"></a>
+
+## 🗺️ How traffic gets in
+
+Public clients reach Jellyfin and Seerr through the router on TCP port 443.
+Traefik checks each public request with the CrowdSec bouncer before it passes
+the request on. Everyone else comes in over the tailnet, where each app is its
+own Tailscale Service. On the LAN, Pi-hole answers DNS and Traefik serves
+`home.arpa` names. Administration apps sit behind forward auth to oauth2-proxy
+and Keycloak.
 
 ```mermaid
 flowchart LR
@@ -99,33 +119,38 @@ flowchart LR
   subgraph Server[Server: Raspberry Pi 4]
     tss[tailscale serve<br/>subnet router]
     traefik[Traefik]
-    crowdsec[CrowdSec]
+    crowdsec{CrowdSec<br/>bouncer check}
     pihole[Pi-hole + unbound]
     exit[proton-exit]
   end
-  subgraph Worker[Worker: MacBook M1 Pro]
+  subgraph Worker[Worker: MacBook Pro M1 Pro]
     media[Jellyfin, Seerr]
     sso[oauth2-proxy + Keycloak]
     apps[Admin apps:<br/>arrs, Grafana, Hubble]
     dl[SABnzbd + Prowlarr<br/>behind gluetun]
-    obs[Prometheus + Grafana]
   end
   home[Homepage<br/>either node]
   pub -->|HTTPS 443| router --> traefik
   traefik -->|public names| crowdsec
+  crowdsec -->|not banned| media
   lan -->|DNS| pihole
   lan -->|home.arpa| traefik
   admin & member -->|Tailscale Services| tss --> traefik
+  traefik -->|LAN and tailnet| media
   member -->|exit node| exit -.-> vpn
-  traefik --> media
   traefik -->|forward auth| sso --> apps
   sso --> home
   dl -.->|kill switch| vpn
-  obs -.-> tg
-  crowdsec -.-> tg
+  apps -.->|Grafana alerts| tg
+  crowdsec -.->|ban alerts| tg
 ```
 
-**How an admin signs in.**
+<a id="how-an-administrator-signs-in"></a>
+
+### How an administrator signs in
+
+Every administration app uses the same sign-in. oauth2-proxy completes each
+sign-in at Homepage's address, and then returns the browser to the app.
 
 ```mermaid
 sequenceDiagram
@@ -146,157 +171,358 @@ sequenceDiagram
   T->>A: request, with the user's name
 ```
 
-**How backups run.**
+<a id="security-summary"></a>
 
-```mermaid
-flowchart LR
-  pi[Server state:<br/>k3s datastore, app data]
-  wk[Worker state:<br/>app data, Postgres dumps]
-  usb[(USB stick repo<br/>on the server)]
-  wrepo[(Repo on the worker)]
-  pi -->|03:30 nightly| usb
-  pi -->|03:30 nightly| wrepo
-  wk -->|03:30 nightly| usb
-  usb -. 05:30 retention + check .-> usb
-  wrepo -. 05:30 retention + check .-> wrepo
+## 🔐 Security summary
+
+*   Administration apps have no internet route and no `home.arpa` name. They're
+    reachable only as Tailscale Services granted to administrators, and they sit
+    behind Keycloak.
+*   Only Jellyfin and Seerr are public. They sit behind the CrowdSec bouncer,
+    security headers, and per-IP rate limits. The limits are 100 requests a
+    second on public routes and 5 a minute on sign-in paths.
+*   Eight namespaces deny ingress by default: `traefik`, `dashboard`, `media`,
+    `auth`, `pihole`, `crowdsec`, `observability`, and `backup`. The
+    `kube-system`, `tailscale`, and `vpn-exit` namespaces have no policy.
+*   Cluster secrets live in one gitignored file, and the chart generates the
+    rest. The worker's power-alert Telegram token lives in a mode 600 file on
+    the worker, outside git.
+
+For the access matrix, the defense layers, and the known limitations, including
+a Host-header caveat, see the [security model](docs/security.md).
+
+<a id="backups"></a>
+
+## 💾 Backups
+
+Every night at 03:30, each node backs itself up with restic. The job first
+copies live databases consistently (SQLite online backups and Postgres dumps),
+and then sends one snapshot to each of the node's repositories:
+
+*   The server backs up the k3s datastore, its local volumes, `/etc/rancher`,
+    and app data in `/mnt/config` to two repositories: the USB stick in the
+    server, and a repository on the worker that keeps the server's state off the
+    server.
+*   The worker backs up its app data in `/mnt/config` to the USB stick.
+
+At 05:30, a maintenance job on each repository's node keeps 7 daily, 5 weekly,
+and 12 monthly snapshots and runs `restic check`. Failed or stale backups send a
+Telegram alert. The repositories are append-only, so a compromised backup job
+can add snapshots but can't delete them. For what each node backs up and how to
+restore it, see [Backups](docs/backups.md).
+
+<a id="notable-tradeoffs"></a>
+
+## ⚖️ Notable tradeoffs
+
+*   One Helm chart, deployed by hand, instead of raw manifests applied folder by
+    folder: one place to change any setting, with no copy-pasted shared pieces
+    or scattered secrets. There's no GitOps controller, so nothing applies a
+    merged change by itself, and drift shows only when someone runs `kubectl
+    diff`.
+*   Ubuntu on the Pi instead of Raspberry Pi OS: Cilium needs a kernel with BPF
+    Type Format (BTF) data, and the Raspberry Pi OS kernel has none. The move
+    cost an estimated hour of front-door downtime and new first-boot traps.
+*   Cilium instead of flannel and the k3s policy controller: one component for
+    NetworkPolicy, routing, and LoadBalancer IP addresses, and Hubble shows
+    dropped flows. It needed the Ubuntu move first, and turning it off now
+    removes the only pod network, so a rollback needs a planned runbook.
+*   Cilium Node IPAM (IP address management) instead of LB-IPAM. LB-IPAM can't
+    share one IP address between two `Local`-policy Services in different
+    namespaces with different selectors, and Traefik and Pi-hole both need the
+    server's LAN IP address. Node IPAM gives each LoadBalancer Service its
+    node's IP address, with no pool to manage. This ties the front door to the
+    server's IP address, with no floating virtual IP.
+*   Usenet instead of torrents: seeding took about 2 Mbps of the upload that
+    remote streams need, and torrents needed a forwarded-port hook and a
+    Cloudflare solver for some indexers. Usenet removes all three, at the cost
+    of a paid provider plan and indexer accounts.
+*   A VPN sidecar per download app: SABnzbd and Prowlarr each run their own
+    gluetun sidecar, whose firewall cuts the app off instead of leaking if the
+    tunnel drops. The cost is a VPN plan and, because gluetun's DNS can't
+    resolve cluster names, pinned Service ClusterIPs and `hostAliases` for
+    Prowlarr to reach Radarr and Sonarr.
+*   A MacBook as the worker, instead of keeping the heavy apps on the Pi's SD
+    card. It brings NVMe storage and an M1 Pro CPU, but its kernel uses 16 KiB
+    memory pages, so images that bundle jemalloc built for 4 KiB pages crash on
+    it. Jellyfin has no hardware transcoding there.
+*   Keycloak and one shared oauth2-proxy instead of each app's own login: one
+    sign-in covers every administration app, including apps with no login of
+    their own. Every one of them now depends on that proxy and on Keycloak, and
+    a restart of the proxy pod signs everyone out.
+*   CrowdSec fails open rather than closed. Failing closed would block every
+    public request after a set number of missed syncs. If its local API is down,
+    Traefik keeps serving with the last ban list, so an outage doesn't take the
+    public names down, but new bans aren't enforced. If Traefik can't download
+    the bouncer plugin from GitHub at start, though, the public names return 404
+    until Traefik restarts.
+
+<a id="set-up-the-cluster"></a>
+<a id="-setup-walkthrough"></a>
+
+## 🚀 Set up the cluster
+
+These steps rebuild the cluster on this hardware. To adapt it to other hardware,
+change the node and network settings in the `chart/values.yaml` file first.
+
+To read what the chart produces without any secrets, render it with the example
+values:
+
+```shell
+helm template homelab chart -f chart/ci/example-values.yaml
 ```
 
-Each node backs up to append-only repositories: a compromised backup job can add snapshots but
-never delete them. Failed or stale backups alert on Telegram.
+Before you start, you need the following:
 
-## ⚖️ Key decisions
+*   A Tailscale account.
+*   A free dynamic-DNS name from DuckDNS or deSEC.
+*   A ProtonVPN plan.
+*   A Usenet provider and indexer accounts.
+*   A Telegram bot and the ID of the chat that receives alerts.
+*   The server running Ubuntu Server 26.04 LTS and the worker running Fedora
+    Asahi Server, both on the LAN with SSH access.
+*   On your workstation: Helm 4, `kubectl`, and `tailscale`.
 
-Each one has a decision record with the context, the alternatives and what was given up. Full index:
-[`docs/adr/`](docs/adr/README.md).
+To build the cluster, follow these steps:
 
-| Decision | Chosen over | Trade-off accepted |
-|---|---|---|
-| [One Helm chart](docs/adr/0001-one-helm-chart.md) | Raw manifests (a GitOps controller was never evaluated) | No continuous drift reconciliation; deploys are manual |
-| [Tailscale for admin access](docs/adr/0002-tailscale-admin-access.md) | Tailscale Funnel for the public names | Each app's Service must be defined before `server.sh` advertises it |
-| [Cilium](docs/adr/0005-cilium.md) | flannel + the k3s policy controller | Needed a BTF kernel, so the Pi moved to Ubuntu first |
-| [Node IPAM](docs/adr/0006-node-ipam.md) | LB-IPAM (MetalLB was never evaluated) | The front door is tied to the server's IP |
-| [Ubuntu on the Pi](docs/adr/0004-ubuntu-on-the-pi.md) | Raspberry Pi OS | An estimated hour of downtime and new first-boot traps |
-| [Usenet behind VPN kill switches](docs/adr/0007-usenet-behind-vpn.md) | qBittorrent and torrents | Paid Usenet and VPN; Radarr and Sonarr on fixed Service IPs, since gluetun's DNS can't resolve cluster names |
-| [Append-only restic, two copies](docs/adr/0008-restic-append-only.md) | The earlier host-script design | Both copies are in the house (off-site is future work) |
-| [Keycloak + one oauth2-proxy](docs/adr/0009-keycloak-shared-oauth2-proxy.md) | Each app's own login | Every admin app depends on one proxy and Keycloak; a proxy pod restart signs everyone out |
-| [CrowdSec on public names, fail-open](docs/adr/0010-crowdsec-public-only.md) | Fail-closed, bouncing every route | A CrowdSec outage lets traffic through rather than block home use |
-| [Version pinning](docs/adr/0012-version-pinning.md) | Floating tags everywhere | Five images still float on `:latest` (the linuxserver apps and Homepage) |
-| [A MacBook as the worker](docs/adr/0014-macbook-worker.md) | Keeping the heavy apps on the Pi's SD card | 16 KiB pages break some images; no Linux hardware transcoding |
+1.  In the Tailscale console, on the **Access controls** page, paste the
+    [tailnet policy](docs/tailscale-policy.hujson).
+1.  On the **Services** page of the Tailscale console, define each app's Service
+    on `tcp:443`.
 
-## 🔐 Security model
+    **Note:** Each Service must be in the tailnet policy and on the **Services**
+    page before anything advertises it. A Service advertised first stays
+    unapproved until you run `sudo tailscale serve clear svc:SERVICE_NAME`
+    and run the `server.sh` script again. Replace `SERVICE_NAME` with the
+    app's host name, such as `home`.
 
-Admin apps have no internet route and no home.arpa name: they are reachable as Tailscale Services,
-granted to admins in the [tailnet policy](docs/tailscale-policy.hujson), and behind Keycloak (one
-Host-header caveat is in [`docs/security.md`](docs/security.md)). Only
-Jellyfin and Seerr are public, on TCP 443, behind the CrowdSec bouncer, security headers and
-per-IP rate limits (100 requests a second on public routes, 5 a minute on sign-in paths). Each app namespace denies ingress by
-default; the VPN'd apps have kill switches; secrets live in a gitignored file or are generated by the
-chart. The full model, the access matrix and the known limitations: [`docs/security.md`](docs/security.md).
+1.  On the server, run the bootstrap script:
 
-## 🚀 Setup walkthrough
+    ```shell
+    sudo scripts/server.sh
+    ```
 
-**Prerequisites:** a Tailscale account, a free dynamic-DNS name (DuckDNS or deSEC), a ProtonVPN plan,
-a Usenet provider and indexers, a Telegram bot; on the workstation `helm` 4, `kubectl` and `tailscale`.
+    On the first run, the script prints a Tailscale sign-in URL. Open it to
+    add the server to the tailnet. If the script ends with
+    `reboot for the new kernel`, reboot the server and run the script again.
 
-1. **Tailscale.** Apply [`docs/tailscale-policy.hujson`](docs/tailscale-policy.hujson) and define each
-   app's Service on the admin console's Services page (tcp:443).
-   > [!WARNING]
-   > Define a Service before anything advertises it. A Service advertised first stays unapproved
-   > until `sudo tailscale serve clear svc:<name>` and a re-run.
-2. **Server.** On the Pi (Ubuntu Server 26.04): `sudo scripts/server.sh`. Reboot and re-run if it
-   ends with "reboot for the new kernel". Verify: `sudo k3s kubectl get nodes` (NotReady is expected
-   until Cilium is installed in step 5).
-3. **Worker.** `sudo SERVER=<server-ip> K3S_TOKEN=<token> scripts/worker.sh`, then re-run `server.sh`
-   so the server's firewall opens to it.
-4. **Secrets.** `cp secrets.example.yaml secrets/secrets.yaml` and fill it in (it is gitignored).
-5. **Preview and deploy.**
-   ```bash
-   helm template homelab chart -f secrets/secrets.yaml -n homelab --dry-run=server | kubectl diff -f -
-   helm upgrade --install homelab chart -f secrets/secrets.yaml -n homelab --create-namespace
-   ```
-   Verify: both nodes Ready, `kubectl get pods -A` all Running.
-6. **Publish.** Re-run `server.sh` to publish one Tailscale Service per app route, then open
-   `https://home.<tailnet>`.
-7. **App settings** the chart doesn't manage are listed in
-   [`docs/host-config.md`](docs/host-config.md#-app-settings-outside-the-chart).
+    To check the server, run `sudo k3s kubectl get nodes`. The node reports
+    `NotReady` until the chart installs Cilium in step 11.
 
-> [!TIP]
-> To read what the chart produces without any secrets:
-> `helm template homelab chart -f chart/ci/example-values.yaml`.
+1.  On the server, print the k3s join token:
 
-## 🔧 Operations
+    ```shell
+    sudo cat /var/lib/rancher/k3s/server/node-token
+    ```
 
-| Task | Where |
-|---|---|
-| Change anything | Edit `chart/values.yaml`, preview with `kubectl diff`, `helm upgrade` |
-| Back up and restore (per app, per node) | [`docs/backups.md`](docs/backups.md) |
-| Rebuild the server | [`docs/pi-ubuntu-move.md`](docs/pi-ubuntu-move.md) |
-| Network migration and rollback | [`docs/cilium-cutover.md`](docs/cilium-cutover.md) |
-| Host setup, CrowdSec, Keycloak, alerts | [`docs/host-config.md`](docs/host-config.md) |
-| Every doc, by purpose | [`docs/README.md`](docs/README.md) |
+1.  On the worker, join the cluster:
+
+    ```shell
+    sudo SERVER=SERVER_IP K3S_TOKEN=TOKEN scripts/worker.sh
+    ```
+
+    Replace the following:
+
+    *   `SERVER_IP`: the server's LAN IP address.
+    *   `TOKEN`: the join token from step 4.
+
+    On the first run, the script asks for the Telegram bot token and chat ID
+    for power-loss alerts. When the worker joins, the script prints `joined`.
+
+1.  On the server, run the `server.sh` script again, so that the server's
+    firewall admits the worker.
+1.  On your workstation, copy the server's kubeconfig and point it at the
+    server. Until the chart installs the Tailscale operator, this is the only
+    way to reach the cluster:
+
+    ```shell
+    scp SERVER_IP:.kube/config ~/.kube/homelab
+    export KUBECONFIG=~/.kube/homelab
+    kubectl config set-cluster default --server=https://SERVER_IP:6443
+    ```
+
+1.  On your workstation, create the secrets file from the template. The
+    `secrets/` directory is gitignored.
+
+    ```shell
+    cp secrets.example.yaml secrets/secrets.yaml
+    ```
+
+1.  In the `secrets/secrets.yaml` file, replace each `CHANGE_ME` value with your
+    own.
+1.  Preview the changes against the cluster:
+
+    ```shell
+    helm template homelab chart -f secrets/secrets.yaml -n homelab \
+        --dry-run=server | kubectl diff -f -
+    ```
+
+1.  Deploy the chart:
+
+    ```shell
+    helm upgrade --install homelab chart -f secrets/secrets.yaml \
+        -n homelab --create-namespace
+    ```
+
+    The deploy has succeeded when both nodes are `Ready` and
+    `kubectl get pods -A` shows every pod `Running`.
+
+1.  On the server, run the `server.sh` script again. It publishes one Tailscale
+    Service for each app route.
+1.  On your workstation, switch `kubectl` to the tailnet, and then delete the
+    copied kubeconfig:
+
+    ```shell
+    unset KUBECONFIG
+    tailscale configure kubeconfig tailscale-operator
+    kubectl auth whoami
+    rm ~/.kube/homelab
+    ```
+
+    From now on, `kubectl` works through the Tailscale operator with your
+    tailnet identity, and no cluster credential stays on disk.
+1.  In a browser on an administrator's device, open `https://home.TAILNET`.
+    Replace `TAILNET` with your tailnet's DNS name from the **DNS** page of the
+    Tailscale console, such as `tail1234.ts.net`. Homepage opens after you sign
+    in.
+1.  Apply the app settings that the chart doesn't manage, as listed in [App
+    settings outside the
+    chart](docs/host-config.md#-app-settings-outside-the-chart).
+
+<a id="change-and-operate"></a>
+
+## 🔧 Change and operate the cluster
+
+To change anything, edit the `chart/values.yaml` file, preview the change with
+`kubectl diff` as in step 10, and then run `helm upgrade`.
+
+Claude Code plans and runs changes to the cluster, and I review every plan
+before it touches the live cluster. Migrations follow written runbooks with stop
+conditions and a rollback, and the runbooks record who ran each step.
+
+The read-only settings audit of November 25, 2026 listed all 313 settings that
+differ from their defaults. Two independent AI reviewers judged each setting:
+they agreed on 278 and disagreed on 35. I applied most agreed changes and acted
+on 14 of the 35 disagreements, some in part.
+
+For other tasks, use these docs:
+
+*   To back up or restore an app or a node, see [Backups](docs/backups.md).
+*   For host setup, CrowdSec, Keycloak, and alerts, see [host
+    configuration](docs/host-config.md).
+
+<a id="repository-layout"></a>
 
 ## 🗂️ Repository layout
 
-```
+Start with the `chart/values.yaml` file. It sets the nodes, network, paths,
+images, and routes for every app.
+
+```text
 chart/
-  values.yaml          central config: network, nodes, paths, every app
-  templates/           one file per app, plus shared routes, SSO, storage, policies
-  files/               scripts mounted into pods
-  ci/example-values.yaml  placeholder values to render the chart without secrets
+  values.yaml                     central config: network, nodes, paths, every app
+  templates/                      one file per app, plus shared routes, SSO, storage, policies
+  files/                          scripts mounted into pods
+  ci/example-values.yaml          placeholder values to render the chart without secrets
 scripts/
-  server.sh            server bootstrap (Ubuntu), safe to re-run
-  worker.sh            worker bootstrap (Fedora Asahi), safe to re-run
+  server.sh                       server bootstrap (Ubuntu), safe to re-run
+  worker.sh                       worker bootstrap (Fedora Asahi), safe to re-run
 docs/
-  adr/                 decision records
-  security.md          security model and known limitations
-  host-config.md       everything outside Kubernetes
-  backups.md           what is backed up, and how to restore
-  pi-ubuntu-move.md    server rebuild runbook
-  cilium-cutover.md    network migration runbook and rollback
-  settings-audit-2026-11-25.md  audit of every non-default setting
-  app-config/          snapshots of app settings the chart doesn't manage
-  tailscale-policy.hujson  tailnet access policy
-secrets.example.yaml   template for secrets/secrets.yaml (gitignored)
+  README.md                       docs index, grouped by purpose
+  app-config/                     snapshots of app settings the chart doesn't manage
+  security.md                     security model and known limitations
+  host-config.md                  everything outside Kubernetes
+  backups.md                      what is backed up, and how to restore
+  tailscale-policy.hujson         tailnet access policy
+secrets.example.yaml              template for secrets/secrets.yaml (gitignored)
+LICENSE                           MIT License
 ```
+
+<a id="lessons-learned"></a>
 
 ## 📚 Lessons learned
 
-- **Memory page size matters.** The worker's kernel uses 16 KiB pages, and images that bundle
-  jemalloc built for 4 KiB pages crash on it (an all-in-one Redis). Fix: official images only, and a
-  BPF feature probe before trusting Cilium there.
-- **A new OS can break a container quietly.** On Ubuntu 26.04, AppArmor's restriction on unprivileged
-  unconfined processes stopped processes in a container from signalling each other, so the CrowdSec
-  agent hung in `rsync`. Fix: one sysctl, now in `server.sh`.
-- **Big cookies break small servers.** Splitting the sign-in cookie across several cookies pushed
-  headers past Pi-hole's and Node's limits (400 and 431). Fix: sessions in Redis and a session-only
-  check for background requests.
-- **Shared relays can't carry video.** Tailscale Funnel stalled long streams, so the public names
-  moved to a router port forward behind CrowdSec.
-- **Some TV apps frame the server's page.** The LG Jellyfin app loads it in an iframe, which
-  `X-Frame-Options` blanked; the public Jellyfin route now allows framing.
-- **Helm doesn't remove what it doesn't own.** Fields once set with `kubectl apply` stayed live after
-  the chart dropped them; the settings audit found and removed them with JSON patches.
-- **Comments can restart a network.** Anything inside a k3s HelmChart's `valuesContent`, comments
-  included, re-runs the chart install, so Cilium's comments are left alone.
-- **Order matters with Tailscale Services.** A Service advertised before it is defined in the policy
-  stays unapproved.
+*   A new OS can break a container quietly. On Ubuntu 26.04, AppArmor's
+    restriction on unprivileged unconfined processes stopped processes in a
+    container from signaling each other, so the CrowdSec agent hung. The
+    `server.sh` script now sets one sysctl to fix it.
+*   Big cookies break small servers. Splitting the sign-in cookie across several
+    cookies made Homepage and Pi-hole reject requests with 431 and 400 errors.
+    Sessions moved to Redis, so the browser holds a small cookie.
+*   Shared relays can't carry video. Tailscale Funnel stalled long streams, so
+    the public names moved to a router port forward behind CrowdSec.
+*   Some TV apps frame the server's page. The LG Jellyfin app loads it in an
+    iframe, which `X-Frame-Options` blanked, so the public Jellyfin route allows
+    framing.
+*   Helm doesn't remove what it doesn't own. Fields that an old `kubectl apply`
+    set stay live after the chart drops them, and they can break `helm upgrade`.
+    A JSON patch removes them.
+*   Comments can restart a network. Any change inside a k3s HelmChart's
+    `valuesContent`, comments included, runs the chart install again, so a
+    comment edit restarts the Cilium agents. The Cilium HelmChart's comments
+    stay as they are.
 
-## 🧭 Roadmap
+<a id="known-limitations"></a>
 
-- CI on pull requests: `helm lint`, render with the example values, kubeconform, shellcheck, secret scanning.
-- Renovate for chart versions and image digests, then pin the images that still float.
-- An off-site third backup copy with its own key.
-- Egress NetworkPolicies and Pod Security Standards.
-- An x86 mini PC (hardware transcoding, 4 KiB pages) and an owned domain.
+## ⚠️ Known limitations
 
-## 🙏 Acknowledgements
+*   Both backup copies are in the same house.
+*   One restic password encrypts every repository, and the worker's pods hold
+    it.
+*   The server is the only control plane, and it boots from an SD card.
+*   Pull requests run only the docs style check. The chart and scripts have no
+    CI yet.
+*   Five images float on `:latest`: Radarr, Sonarr, Prowlarr, SABnzbd, and
+    Homepage.
+*   NetworkPolicies cover ingress only, and namespaces have no Pod Security
+    Standards labels.
+*   A drained MacBook stays off until someone opens its lid.
 
-Built on [k3s](https://k3s.io), [Cilium](https://cilium.io), [Traefik](https://traefik.io),
-[Tailscale](https://tailscale.com), [CrowdSec](https://crowdsec.net), [linuxserver.io](https://linuxserver.io),
-[gluetun](https://github.com/qdm12/gluetun), [TRaSH Guides](https://trash-guides.info) and the
-[Home Operations](https://github.com/home-operations) community. Changes were planned and run with
-Claude Code as the operator under my approval; the runbooks record who ran each step.
+For the full list, see the known limitations in the [security
+model](docs/security.md).
 
-## 📜 License
+<a id="next-steps"></a>
 
-[MIT](LICENSE)
+## 🧭 Next steps
+
+*   Chart and script checks on pull requests: `helm lint`, a render with the
+    example values, kubeconform, shellcheck, and secret scanning.
+*   Renovate for chart versions and image digests, then pins for the images that
+    still float.
+*   An off-site third backup copy with its own key.
+*   Egress NetworkPolicies and Pod Security Standards.
+*   An x86 mini PC, for hardware transcoding and 4 KiB pages, and an owned
+    domain.
+
+<a id="acknowledgments"></a>
+
+## 🙏 Acknowledgments
+
+This cluster builds on [k3s](https://k3s.io), [Cilium](https://cilium.io),
+[Traefik](https://traefik.io), [Tailscale](https://tailscale.com),
+[CrowdSec](https://crowdsec.net), [linuxserver.io](https://linuxserver.io),
+[gluetun](https://github.com/qdm12/gluetun), and [TRaSH
+Guides](https://trash-guides.info).
+
+<a id="status-and-contact"></a>
+
+## 📬 Status and contact
+
+Maintained by [Ryan Belan](https://github.com/RyanBelan99). To report a problem,
+[open an issue](https://github.com/RyanBelan99/homelab/issues).
+
+This is a personal homelab. It's in active use and built for this hardware. To
+adapt it, change the node and network settings in the `chart/values.yaml` file
+first.
+
+The code is under the [MIT License](LICENSE).
+
+<a id="see-also"></a>
+
+## 🔗 See also
+
+*   [Docs index](docs/README.md): every doc, grouped by purpose.
+*   [App config snapshots](docs/app-config/README.md): redacted copies of app
+    settings the chart doesn't manage.
+*   [Example values](chart/ci/example-values.yaml): placeholder values for
+    rendering the chart without secrets.

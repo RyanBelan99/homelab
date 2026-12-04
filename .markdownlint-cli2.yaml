@@ -1,0 +1,65 @@
+# markdownlint: checks Markdown formatting against Google's docguide
+# (https://github.com/google/styleguide/blob/gh-pages/docguide/style.md).
+# Wording (voice, tense, headings, word choice) is checked by Vale with the
+# Google package; see .vale.ini.
+config:
+  default: true
+
+  # One H1 as the document title, and it comes first.
+  MD025: true
+  MD041: true
+  # ATX headings (#), no setext underlines.
+  MD003:
+    style: atx
+  # Don't skip heading levels.
+  MD001: true
+  # Unique heading names across the whole document, not just siblings.
+  MD024:
+    siblings_only: false
+  # No period or colon at the end of a heading.
+  MD026:
+    punctuation: ".,;:!"
+
+  # Wrap at 80 characters; links, tables, headings and code are exempt.
+  MD013:
+    line_length: 80
+    tables: false
+    headings: false
+    code_blocks: false
+
+  # Lists: 4-space nesting; 3 spaces after "*", 2 after "1.".
+  MD004:
+    style: consistent
+  MD007:
+    indent: 4
+  MD030:
+    ul_single: 3
+    ul_multi: 3
+    ol_single: 2
+    ol_multi: 2
+  # Short lists number fully (1. 2. 3.); long, changing lists may use lazy
+  # numbering (1. 1. 1.). Both are fine.
+  MD029:
+    style: one_or_ordered
+
+  # Fenced code blocks, always with a language.
+  MD046:
+    style: fenced
+  MD040: true
+
+  # Emphasis: _italics_ and **bold**.
+  MD049:
+    style: underscore
+  MD050:
+    style: asterisk
+
+  # Prefer Markdown over HTML. <a id="..."> is allowed for stable heading
+  # targets, and <br> inside table cells.
+  MD033:
+    allowed_elements: [a, br]
+
+  # Alt text on images, descriptive link text, no trailing whitespace.
+  MD045: true
+  MD059: true
+  MD009:
+    br_spaces: 0

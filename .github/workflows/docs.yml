@@ -1,0 +1,40 @@
+# Checks documentation against Google's docguide and developer documentation style guide, with
+# this repo's house rules (emoji in headings, no em dashes). Covers the docs rewritten to that
+# standard so far; add each doc here as it's rewritten.
+name: docs
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Docs style
+    runs-on: ubuntu-24.04-arm
+    env:
+      DOCS: README.md
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Vale 3.29.0 (checksum-pinned)
+        run: |
+          curl -fsSLo /tmp/vale.tgz \
+            https://github.com/errata-ai/vale/releases/download/v3.29.0/vale_3.29.0_Linux_arm64.tar.gz
+          echo "ffff63b3aaf97ca3c7e0a0c5226a8ddf7c21f21f1695e40461b0037d2189ba74  /tmp/vale.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin" && tar -xzf /tmp/vale.tgz -C "$HOME/bin" vale
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      # Wording: errors and warnings fail the job.
+      - name: Wording (Vale, Google style)
+        run: |
+          vale sync
+          # shellcheck disable=SC2086
+          out=$(vale --minAlertLevel=warning --output=line $DOCS) || true
+          echo "$out"
+          test -z "$out"
+      - name: Formatting (markdownlint, Google docguide)
+        run: |
+          # shellcheck disable=SC2086
+          npx --yes markdownlint-cli2@0.24.2 $DOCS

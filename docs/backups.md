@@ -126,7 +126,7 @@ Scale the apps up, load the Postgres dumps as above, then un-suspend the job.
 
 **Server rebuild:** the toolbox needs a running cluster, so a dead server is restored with
 restic on the host. The backup holds no Tailscale state or SSH host keys: put `/var/lib/tailscale`
-back before the last `server.sh` ([pi-ubuntu-move.md](pi-ubuntu-move.md) steps 1 and 5), or delete
+back before the last `server.sh` run, or delete
 the old `centralpi` in the Tailscale admin console first, or it joins as `centralpi-1`. Install restic, then read the server's snapshot straight from the stick
 (the repository is the folder; the password is the one you saved):
 

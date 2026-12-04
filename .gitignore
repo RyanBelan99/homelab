@@ -11,3 +11,7 @@ __pycache__/
 
 # Personal field guide: names the tailnet, never committed.
 centralpi-field-guide.html
+
+# Vale downloads the Google style package with `vale sync`; only our vocabulary is committed.
+.vale/styles/*
+!.vale/styles/config/

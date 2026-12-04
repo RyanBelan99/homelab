@@ -55,7 +55,7 @@ adding an app (publishes its Tailscale Service).
 
 ## 🐝 Cilium
 
-- Running since 2026-11-25 ([`cilium.yaml`](../chart/templates/cilium.yaml), runbook and rollback in [`cilium-cutover.md`](cilium-cutover.md)): the pod network (native routing, no tunnel) and the NetworkPolicy engine; k3s's flannel, policy controller and ServiceLB are off, kube-proxy stays. Node IPAM gives Traefik and Pi-hole 192.168.0.34.
+- Running since 2026-11-25 ([`cilium.yaml`](../chart/templates/cilium.yaml)): the pod network (native routing, no tunnel) and the NetworkPolicy engine; k3s's flannel, policy controller and ServiceLB are off, kube-proxy stays. Node IPAM gives Traefik and Pi-hole 192.168.0.34.
 - Traefik trusts `tailscale serve` traffic from the Pi's Cilium router IP (`network.podGateway`, 10.42.0.12). After a Pi reboot, check it is unchanged: `kubectl get ciliumnode centralpi -o jsonpath='{.spec.addresses[?(@.type=="CiliumInternalIP")].ip}'`.
 - Hubble UI: the Hubble tile on Home, `https://hubble.<tailnet>` (Keycloak sign-in, Tailscale Service `svc:hubble`). Without the route: `kubectl -n kube-system port-forward svc/hubble-ui 12000:80`, then http://localhost:12000. Dropped flows per node: `kubectl -n kube-system exec <cilium pod> -c cilium-agent -- hubble observe --verdict DROPPED` (IPv6 router solicitations are expected: the cluster is IPv4 only).
 
