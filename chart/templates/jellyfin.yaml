@@ -40,11 +40,9 @@ spec:
               mountPath: /cache
             - name: media
               mountPath: /data/media
-              readOnly: true
             {{- if .Values.storage.mediaOverflow.enabled }}
             - name: overflow
               mountPath: /data/overflow
-              readOnly: true
             {{- end }}
       volumes:
         {{- include "homelab.configVolume" (list . "config" "jellyfin/config") | nindent 8 }}

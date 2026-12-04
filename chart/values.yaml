@@ -60,11 +60,11 @@ storage:
     - {app: protonExit, base: config, path: proton-exit}
     - {app: observability, base: config, path: observability/prometheus}
     - {app: observability, base: config, path: observability/grafana}
-    # Media: shared by Radarr, Sonarr and SABnzbd (one claim, one node); Jellyfin reads media/.
+    # Media: shared by Radarr, Sonarr and SABnzbd (one claim, one node); Jellyfin mounts media/ writable so admins can delete from it.
     - {app: radarr, base: data, path: ""}
     - {app: jellyfin, base: data, path: media}
   # Extra media disk: the ext4 USB stick labeled homelab-data, plugged into the media node, at
-  # /data/overflow in Jellyfin (read-only), Radarr and Sonarr. The kubelet mounts it by label and
+  # /data/overflow in Jellyfin, Radarr and Sonarr (all writable). The kubelet mounts it by label and
   # never formats it. Off until the stick is plugged in there.
   mediaOverflow:
     enabled: false
