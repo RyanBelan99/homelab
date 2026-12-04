@@ -54,7 +54,7 @@ streams.
 
 The `chart/values.yaml` file and the `scripts/server.sh` script pin the chart
 and k3s versions and most image versions. Five images still float on `:latest`,
-as listed in [Known limitations](#known-limitations).
+as listed in the [security model](docs/security.md).
 
 *   Kubernetes: k3s, a single binary that fits the 4 GB Pi. Its helm-controller
     installs the pinned charts, and the whole cluster is one Helm chart.
@@ -457,38 +457,6 @@ LICENSE                           MIT License
     `valuesContent`, comments included, runs the chart install again, so a
     comment edit restarts the Cilium agents. The Cilium HelmChart's comments
     stay as they are.
-
-<a id="known-limitations"></a>
-
-## ⚠️ Known limitations
-
-*   Both backup copies are in the same house.
-*   One restic password encrypts every repository, and the worker's pods hold
-    it.
-*   The server is the only control plane, and it boots from an SD card.
-*   Pull requests run only the docs style check. The chart and scripts have no
-    CI yet.
-*   Five images float on `:latest`: Radarr, Sonarr, Prowlarr, SABnzbd, and
-    Homepage.
-*   NetworkPolicies cover ingress only, and namespaces have no Pod Security
-    Standards labels.
-*   A drained MacBook stays off until someone opens its lid.
-
-For the full list, see the known limitations in the [security
-model](docs/security.md).
-
-<a id="next-steps"></a>
-
-## 🧭 Next steps
-
-*   Chart and script checks on pull requests: `helm lint`, a render with the
-    example values, kubeconform, shellcheck, and secret scanning.
-*   Renovate for chart versions and image digests, then pins for the images that
-    still float.
-*   An off-site third backup copy with its own key.
-*   Egress NetworkPolicies and Pod Security Standards.
-*   An x86 mini PC, for hardware transcoding and 4 KiB pages, and an owned
-    domain.
 
 <a id="acknowledgments"></a>
 

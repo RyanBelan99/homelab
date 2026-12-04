@@ -142,9 +142,8 @@ access is `traefik-lan` on `tcp:443` and `pihole-dns` on 53.
   controls the worker can read the server's backup there, which holds the cluster's secrets.
 - 🏠 **Backups are on-site only.** Both repositories are in the house; an off-site copy is still to do.
 - 🏷️ **Some images float on `:latest`:** Radarr, Sonarr, Prowlarr, SABnzbd (linuxserver) and
-  Homepage. Pi-hole and unbound use `:latest` but are pinned by digest. Reason not recorded at the
-  time; the settings audit's reviewers disagreed (`image-latest`), only Jellyfin and the arr apps'
-  gluetun were pinned, and these were left as they are.
+  Homepage. Pi-hole and unbound use `:latest` but are pinned by digest. Only Jellyfin and the arr
+  apps' gluetun were pinned; these were left as they are.
 - 💽 **Single control plane on an SD card.** The Pi is the only k3s server and boots from its SD
   card; if it is down, so are Traefik, the k3s API, Pi-hole, CrowdSec and the subnet router.
 - 👑 **Every tailnet admin is cluster-admin** (`system:masters` through the operator) and has SSH and
