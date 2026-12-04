@@ -92,9 +92,14 @@ as listed in [Known limitations](#known-limitations).
 *   Public name: ddns-updater on the server keeps a free dynamic-DNS name on the
     home IP address.
 
+<a id="architecture"></a>
 <a id="how-traffic-gets-in"></a>
 
-## 🗺️ How traffic gets in
+## 🗺️ Architecture
+
+<a id="traffic"></a>
+
+### How traffic gets in
 
 Public clients reach Jellyfin and Seerr through the router on TCP port 443.
 Traefik checks each public request with the CrowdSec bouncer before it passes
@@ -119,30 +124,30 @@ flowchart LR
   subgraph Server[Server: Raspberry Pi 4]
     tss[tailscale serve<br/>subnet router]
     traefik[Traefik]
-    crowdsec{CrowdSec<br/>bouncer check}
+    crowdsec[CrowdSec]
     pihole[Pi-hole + unbound]
     exit[proton-exit]
   end
-  subgraph Worker[Worker: MacBook Pro M1 Pro]
+  subgraph Worker[Worker: MacBook M1 Pro]
     media[Jellyfin, Seerr]
     sso[oauth2-proxy + Keycloak]
     apps[Admin apps:<br/>arrs, Grafana, Hubble]
     dl[SABnzbd + Prowlarr<br/>behind gluetun]
+    obs[Prometheus + Grafana]
   end
   home[Homepage<br/>either node]
   pub -->|HTTPS 443| router --> traefik
-  traefik -->|public names| crowdsec
-  crowdsec -->|not banned| media
+  traefik -.->|bouncer check on public names| crowdsec
   lan -->|DNS| pihole
   lan -->|home.arpa| traefik
   admin & member -->|Tailscale Services| tss --> traefik
-  traefik -->|LAN and tailnet| media
   member -->|exit node| exit -.-> vpn
+  traefik --> media
   traefik -->|forward auth| sso --> apps
   sso --> home
   dl -.->|kill switch| vpn
-  apps -.->|Grafana alerts| tg
-  crowdsec -.->|ban alerts| tg
+  obs -.-> tg
+  crowdsec -.-> tg
 ```
 
 <a id="how-an-administrator-signs-in"></a>
@@ -169,6 +174,26 @@ sequenceDiagram
   B->>T: retry
   T->>P: forward auth (ok)
   T->>A: request, with the user's name
+```
+
+<a id="how-backups-run"></a>
+
+### How backups run
+
+Each node backs up every night to append-only repositories. For what each
+node backs up, retention, and alerts, see [Backups](#backups).
+
+```mermaid
+flowchart LR
+  pi[Server state:<br/>k3s datastore, app data]
+  wk[Worker state:<br/>app data, Postgres dumps]
+  usb[(USB stick repo<br/>on the server)]
+  wrepo[(Repo on the worker)]
+  pi -->|03:30 nightly| usb
+  pi -->|03:30 nightly| wrepo
+  wk -->|03:30 nightly| usb
+  usb -. 05:30 retention + check .-> usb
+  wrepo -. 05:30 retention + check .-> wrepo
 ```
 
 <a id="security-summary"></a>
