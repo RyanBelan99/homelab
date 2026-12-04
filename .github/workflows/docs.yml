@@ -1,6 +1,6 @@
 # Checks documentation against Google's docguide and developer documentation style guide, with
-# this repo's house rules (emoji in headings, no em dashes). Covers the docs rewritten to that
-# standard so far; add each doc here as it's rewritten.
+# this repo's house rules (emoji in headings, no em dashes). Covers the README and every doc under
+# docs/, including new ones (the globs expand in the shell).
 name: docs
 
 on:
@@ -16,7 +16,7 @@ jobs:
     name: Docs style
     runs-on: ubuntu-24.04-arm
     env:
-      DOCS: README.md
+      DOCS: README.md docs/*.md docs/app-config/README.md
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Vale 3.29.0 (checksum-pinned)
