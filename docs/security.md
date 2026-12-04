@@ -106,7 +106,7 @@ access is `traefik-lan` on `tcp:443` and `pihole-dns` on 53.
 - 🗝️ **Key-only SSH.** The worker enforces it (`PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin no`) and refuses to run without an
   `authorized_keys`. The server sets `PermitRootLogin no` and `X11Forwarding no`; its key-only login
-  comes from the install-time Imager setting ([`pi-ubuntu-move.md`](pi-ubuntu-move.md) step P1).
+  comes from the install-time Raspberry Pi Imager setting.
 - 🔄 **Updates.** The worker applies security updates daily without reboots; Tailscale on the
   server auto-updates.
 - 🔌 **Router.** Forwards TCP 443 only. No port 80, no UPnP.

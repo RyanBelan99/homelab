@@ -9,7 +9,7 @@ Node IPAM gives each LoadBalancer Service with externalTrafficPolicy Local the I
 running its pods, as ServiceLB did: Traefik and Pi-hole keep the server's IP.
 Everything under valuesContent, comments included, is part of the HelmChart: any change re-runs
 the install job, which restarts the Cilium agents one node at a time. Running since the
-2026-11-25 cutover (docs/cilium-cutover.md has the runbook and rollback); it needs a kernel with
+2026-11-25 cutover from flannel; it needs a kernel with
 BTF, which Raspberry Pi OS's lacks.
 */}}
 {{- $c := .Values.cilium }}
