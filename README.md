@@ -14,13 +14,6 @@ administration app is reachable only over a private Tailscale network, called a
 tailnet. The router forwards one port, TCP 443, to Traefik, which checks the two
 public routes with a CrowdSec bouncer.
 
-The server's move to Ubuntu and the pod network's move to Cilium ran from
-written runbooks with stop conditions and a rollback, and two AI reviewers
-judged each of the 313 settings that differ from their defaults.
-
-For every doc in the repository, grouped by purpose, see the [docs
-index](docs/README.md).
-
 <a id="what-runs-on-it"></a>
 
 ## 🧩 What runs on it
