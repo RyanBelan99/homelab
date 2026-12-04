@@ -407,28 +407,6 @@ To build the cluster, follow these steps:
     settings outside the
     chart](docs/host-config.md#-app-settings-outside-the-chart).
 
-<a id="change-and-operate"></a>
-
-## 🔧 Change and operate the cluster
-
-To change anything, edit the `chart/values.yaml` file, preview the change with
-`kubectl diff` as in step 10, and then run `helm upgrade`.
-
-Claude Code plans and runs changes to the cluster, and I review every plan
-before it touches the live cluster. Migrations follow written runbooks with stop
-conditions and a rollback, and the runbooks record who ran each step.
-
-The read-only settings audit of November 25, 2026 listed all 313 settings that
-differ from their defaults. Two independent AI reviewers judged each setting:
-they agreed on 278 and disagreed on 35. I applied most agreed changes and acted
-on 14 of the 35 disagreements, some in part.
-
-For other tasks, use these docs:
-
-*   To back up or restore an app or a node, see [Backups](docs/backups.md).
-*   For host setup, CrowdSec, Keycloak, and alerts, see [host
-    configuration](docs/host-config.md).
-
 <a id="repository-layout"></a>
 
 ## 🗂️ Repository layout
