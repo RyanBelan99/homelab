@@ -98,6 +98,7 @@ Re-apply them after wiping an app's config.
 | Radarr, Sonarr | Settings > Profiles > HD-1080p | TRaSH tiers (WEB and Bluray groups); `x265 (HD)` custom format at -10000 | 1080p x265 is almost always a re-encode of a WEB-DL, and 10-bit HEVC makes some Jellyfin clients transcode. The format matches `[xh][ ._-]?265\|\bHEVC` in the title, except 2160p |
 | Sonarr | Settings > Quality > WEBDL-1080p, WEBRip-1080p, Bluray-1080p | Preferred 95, max 130 MB/min | Streaming 1080p WEB-DLs (Apple TV+ about 95 MB/min) were over the old 35 cap, so every 1080p release was turned down |
 | Radarr, Sonarr | Settings > Media Management | Import extra files `srt,ass,ssa,sub,idx`; delete empty folders on | Keeps subtitles that come as separate files; cleans up after upgrades |
+| Radarr, Sonarr | Settings > Media Management > Minimum Free Space | 10240 MB | Imports are a rename on the same disk and use no space, but the check subtracts the file size anyway. At 50 GB, finished downloads sat in `usenet/complete` with "Not enough free space" once the disk was under about 65 GB free. The disk-low alert (15%) is the real guard |
 | Radarr, Sonarr, Prowlarr | Settings > General > Authentication | External | Keycloak (forward auth) is the only sign-in; the API still needs its key |
 | Keycloak | homelab realm > Users | Your user, in group `admins`, email verified | The realm import creates groups and clients, not users; the master realm is only for administering Keycloak |
 
