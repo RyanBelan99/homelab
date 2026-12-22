@@ -83,6 +83,25 @@ spec:
       volumes:
         - name: data
           emptyDir: {}
+---
+# TLS for every public route: Traefik applies the one TLSOption named default to routes that name
+# no other. TLS 1.2 stays for older TVs, without the CBC ciphers; TLS 1.3 picks its own. sniStrict
+# refuses names without a certificate instead of showing Traefik's self-signed one.
+apiVersion: traefik.io/v1alpha1
+kind: TLSOption
+metadata:
+  name: default
+  namespace: {{ $traefik.namespace }}
+spec:
+  minVersion: VersionTLS12
+  sniStrict: true
+  cipherSuites:
+    - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+    - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+    - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+    - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+    - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+    - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
 {{- /* Every public app, its full host name, and the namespaces that need the middlewares. */}}
 {{- $hosts := list }}
 {{- $namespaces := dict }}

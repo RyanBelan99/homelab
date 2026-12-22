@@ -39,6 +39,60 @@ Re-run `server.sh` in these cases:
 *   Power alerts: a drained MacBook stays off until its lid opens, so the
     worker sends a Telegram message when it loses AC power.
 
+<a id="secrets-encryption"></a>
+
+## 🔐 Secrets encryption
+
+k3s encrypts Secrets in its datastore with the `secretbox` provider. On a new
+cluster, `server.sh` turns it on before the first start. On a cluster that
+started without it, `server.sh` prints a warning and leaves it off, because the
+setting alone encrypts only Secrets written later. To check it, run this on the
+server:
+
+```bash
+sudo k3s secrets-encrypt status
+```
+
+To migrate an existing cluster, do this once:
+
+1.  [Run a backup](backups.md#run-a-backup-now) of the server, and wait for it
+    to complete. An interrupted key rotation can corrupt the datastore.
+1.  On the server, create the encryption configuration:
+
+    ```bash
+    sudo k3s secrets-encrypt enable
+    ```
+
+1.  Add the setting to the k3s configuration, and restart k3s:
+
+    ```bash
+    printf 'secrets-encryption: true\nsecrets-encryption-provider: secretbox\n' | sudo tee -a /etc/rancher/k3s/config.yaml
+    sudo systemctl restart k3s
+    ```
+
+1.  Check that the status shows `Current Rotation Stage: start` and
+    `All hashes match`. If it doesn't, stop here.
+1.  Create the key and re-encrypt every Secret:
+
+    ```bash
+    sudo k3s secrets-encrypt rotate-keys
+    ```
+
+1.  When the status shows `reencrypt_finished`, restart k3s again. The status
+    is now `Enabled`, with an active `XSalsa20-POLY1305` key.
+1.  A day later, run `rotate-keys` a second time. The datastore keeps each
+    Secret's previous value next to the current one, so after one rotation the
+    unencrypted value is still there.
+1.  Another day later, restart k3s. By then k3s has dropped the old rows, and
+    its startup cleanup removes them from the database file.
+
+Backups from before the migration still hold the unencrypted datastore, but
+restic encrypts them.
+
+The key is in `/var/lib/rancher/k3s/server/cred/encryption-config.json`. The
+nightly backup includes it. A datastore restored without that file has
+unreadable Secrets, so always restore the whole `/var/lib/rancher/k3s` folder.
+
 <a id="tailscale-admin-console"></a>
 
 <!-- vale Google.WordListCase = NO -->

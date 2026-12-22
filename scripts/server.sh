@@ -68,7 +68,14 @@ done
 [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ] || echo "warning: clock not synchronized yet: $(date)"
 
 echo "== ssh =="
-printf 'X11Forwarding no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/20-hardening.conf
+# Modern algorithms only: Ed25519 host key, no SHA-1 or 64-bit MACs. Key exchange and ciphers
+# keep OpenSSH's defaults, which already prefer post-quantum key exchange.
+cat > /etc/ssh/sshd_config.d/20-hardening.conf <<'EOF'
+X11Forwarding no
+PermitRootLogin no
+HostKey /etc/ssh/ssh_host_ed25519_key
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+EOF
 # Ubuntu socket-activates ssh, so a plain reload fails while it is idle.
 sshd -t && systemctl try-reload-or-restart ssh
 
@@ -105,6 +112,17 @@ flannel-backend: none
 disable-network-policy: true
 write-kubeconfig-mode: "0600"
 EOF
+# Encrypt Secrets in the datastore. secretbox: authenticated, and fast on the Pi, whose CPU has no
+# AES instructions. On a cluster that started without it, the flag alone encrypts only Secrets
+# written from then on, so leave it off until the migration (docs/host-config.md) has begun.
+if ! command -v k3s >/dev/null || [ -s /var/lib/rancher/k3s/server/cred/encryption-config.json ]; then
+  cat >> /etc/rancher/k3s/config.yaml <<EOF
+secrets-encryption: true
+secrets-encryption-provider: secretbox
+EOF
+else
+  echo "warning: Secrets are NOT encrypted in the datastore; see 'Secrets encryption' in docs/host-config.md" >&2
+fi
 if ! command -v k3s >/dev/null; then
   curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$K3S_VERSION" sh -s - server
   # Not Ready until Cilium runs (the chart, or a restored datastore's HelmChart): wait for the API.
