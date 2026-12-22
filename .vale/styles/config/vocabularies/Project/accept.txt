@@ -52,3 +52,5 @@ Pi
 scalafmt
 Mbps
 shellcheck
+MACs
+TLSOption

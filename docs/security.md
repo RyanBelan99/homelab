@@ -79,6 +79,9 @@ These layers are defined in `public.yaml` and `crowdsec.yaml`.
 *   Certificates by DNS-01: Let's Encrypt issues them through the DNS host's
     API, so port 80 never opens to the internet. One certificate covers every
     public name.
+*   Modern TLS only: the `default` TLSOption requires TLS 1.2 or later, allows
+    only AEAD ciphers (AES-GCM and ChaCha20-Poly1305), and refuses names that
+    have no certificate.
 *   Access log: Traefik drops query strings, because Jellyfin clients put their
     `api_key` in stream URLs. Of the headers, it keeps only User-Agent.
 *   A non-identifying name: `secrets.example.yaml` asks for a public name that
@@ -161,6 +164,9 @@ These layers are defined in `scripts/server.sh` and `scripts/worker.sh`.
     without an `authorized_keys`. The server sets `PermitRootLogin no` and
     `X11Forwarding no`. Its key-only login comes from the install-time Raspberry
     Pi Imager setting.
+*   SSH algorithms: both scripts offer only the Ed25519 host key, and no SHA-1 or
+    64-bit MACs. Key exchange keeps OpenSSH's defaults, which prefer
+    post-quantum algorithms.
 *   Updates: the worker applies security updates daily without reboots.
     Tailscale on the server updates itself.
 *   Router: it forwards TCP 443 only. No port 80, no UPnP.
@@ -189,6 +195,9 @@ These layers are defined in `scripts/server.sh` and `scripts/worker.sh`.
     None of them live in the repository or `secrets.yaml`. Keycloak's Secrets
     also carry `helm.sh/resource-policy: keep`. Preview changes with
     `--dry-run=server` so that `lookup` works.
+*   Encrypted in the datastore: k3s encrypts Secrets with `secretbox`. A new
+    cluster starts that way. An older one needs the one-time migration in
+    [Secrets encryption](host-config.md#secrets-encryption).
 *   Redacted snapshots: in [`app-config/`](app-config/README.md), `REDACTED`
     replaces API keys, passwords, hashes, tokens, notification keys, emails, and
     Jellyfin's server ID. `<tailnet>` and `<publicDomain>` replace the tailnet
@@ -208,6 +217,9 @@ These layers are defined in `scripts/server.sh` and `scripts/worker.sh`.
     paths, including `/var/lib/rancher/k3s/server` (the cluster's datastore,
     token, and TLS). The nightly jobs mount it read-only. The restore toolboxes,
     scaled to 0 until a restore, mount it read-write.
+*   Disks aren't encrypted: the k3s encryption key sits on the server's SD card,
+    next to the datastore. It protects a copied datastore file. It doesn't
+    protect a stolen card, or stop anyone with root.
 *   One restic password: it encrypts every repository, and the worker's pods
     hold it. Whoever controls the worker can read the server's backup there,
     which holds the cluster's secrets.

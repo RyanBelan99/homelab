@@ -31,10 +31,13 @@ restorecon -R /mnt/config /mnt/data
 echo "== ssh: keys only =="
 [ -s "/home/$ADMIN/.ssh/authorized_keys" ] || { echo "add an SSH key for $ADMIN first" >&2; exit 1; }
 # 10- sorts before Fedora's 50-redhat.conf, and sshd keeps the first value it reads.
+# HostKey and MACs match server.sh: Ed25519 only, no SHA-1 or 64-bit MACs.
 cat > /etc/ssh/sshd_config.d/10-hardening.conf <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
+HostKey /etc/ssh/ssh_host_ed25519_key
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
 EOF
 chmod 600 /etc/ssh/sshd_config.d/10-hardening.conf
 restorecon /etc/ssh/sshd_config.d/10-hardening.conf
