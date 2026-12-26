@@ -4,11 +4,10 @@
 ![k3s](https://img.shields.io/badge/k3s-v1.36.2-ffc61c?logo=k3s&logoColor=black)
 ![Cilium](https://img.shields.io/badge/Cilium-1.20.4-f8c517?logo=cilium&logoColor=black)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-26.04-e95420?logo=ubuntu&logoColor=white)
-![Fedora Asahi](https://img.shields.io/badge/Fedora-Asahi-51a2da?logo=fedora&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
-A two-node k3s cluster at home, run entirely as code: a Raspberry Pi 4 and a
-MacBook Pro M1 Pro, both arm64, deployed from one Helm chart. It serves a media
+A two-node k3s cluster at home, run entirely as code: a Raspberry Pi 4 (arm64)
+and an Intel mini PC (amd64), deployed from one Helm chart. It serves a media
 library and live TV to the household. Cilium runs the pod network, and every
 administration app is reachable only over a private Tailscale network, called a
 tailnet. The router forwards one port, TCP 443, to Traefik, which checks the two
@@ -26,10 +25,10 @@ public routes with a CrowdSec bouncer.
     stick, on Ubuntu Server 26.04 LTS. It runs the k3s control plane and the
     front door: Traefik, Pi-hole, CrowdSec, and the Tailscale subnet router and
     exit nodes.
-*   Worker: a MacBook Pro M1 Pro with 16 GB of RAM and NVMe storage, on Fedora
-    Asahi Server. It runs media, identity, and observability. It stays on AC
-    power with the lid switch ignored, an 80% charge limit, and power-loss
-    alerts.
+*   Worker: a Minisforum MS-01 SE with a Core i5-12600H, 32 GB of RAM, a 1 TB
+    NVMe drive, and an 8 TB USB hard drive for media, on Ubuntu Server 26.04
+    LTS. It runs media, identity, and observability. Jellyfin transcodes on its
+    GPU.
 *   Network: a home router and a wired local area network (LAN). The router
     forwards only TCP port 443, to the server.
 
@@ -74,8 +73,8 @@ as listed in the [security model](docs/security.md).
     on the public names and sends a Telegram message for each ban.
 *   Observability: Prometheus, Grafana, and kube-state-metrics on the worker,
     with node-exporter on both nodes. Eleven Grafana alert rules cover node and
-    app health, disk, temperature, battery, certificates, backups, crash loops,
-    cluster metrics, and the CrowdSec agents, and send to Telegram.
+    app health, disk, temperature, certificates, backups, crash loops, cluster
+    metrics, and the CrowdSec agents, and send to Telegram.
 *   Backups: restic to append-only REST servers, nightly and encrypted, with two
     copies. For the schedule, see [Backups](#backups).
 *   Media automation: Radarr, Sonarr, Prowlarr, and SABnzbd on the worker find
@@ -121,7 +120,7 @@ flowchart LR
     pihole[Pi-hole + unbound]
     exit[proton-exit]
   end
-  subgraph Worker[Worker: MacBook M1 Pro]
+  subgraph Worker[Worker: Intel mini PC]
     media[Jellyfin, Seerr]
     sso[oauth2-proxy + Keycloak]
     apps[Admin apps:<br/>arrs, Grafana, Hubble]
@@ -203,8 +202,7 @@ flowchart LR
     `auth`, `pihole`, `crowdsec`, `observability`, and `backup`. The
     `kube-system`, `tailscale`, and `vpn-exit` namespaces have no policy.
 *   Cluster secrets live in one gitignored file, and the chart generates the
-    rest. The worker's power-alert Telegram token lives in a mode 600 file on
-    the worker, outside git.
+    rest.
 
 For the access matrix, the defense layers, and the known limitations, including
 a Host-header caveat, see the [security model](docs/security.md).
@@ -260,10 +258,13 @@ restore it, see [Backups](docs/backups.md).
     tunnel drops. The cost is a VPN plan and, because gluetun's DNS can't
     resolve cluster names, pinned Service ClusterIPs and `hostAliases` for
     Prowlarr to reach Radarr and Sonarr.
-*   A MacBook as the worker, instead of keeping the heavy apps on the Pi's SD
-    card. It brings NVMe storage and an M1 Pro CPU, but its kernel uses 16 KiB
-    memory pages, so images that bundle jemalloc built for 4 KiB pages crash on
-    it. Jellyfin has no hardware transcoding there.
+*   An Intel mini PC as the worker, instead of keeping the heavy apps on the
+    Pi's SD card. It brings NVMe storage and hardware transcoding. The cluster
+    now mixes two CPU architectures, so an image that can run on either node
+    needs both an arm64 and an amd64 build.
+*   Intel's GPU device plugin instead of a privileged Jellyfin pod. Jellyfin is
+    public, so it gets the one device it needs and nothing else. The cost is one
+    more DaemonSet, and Jellyfin doesn't start while the GPU is missing.
 *   Keycloak and one shared oauth2-proxy instead of each app's own login: one
     sign-in covers every administration app, including apps with no login of
     their own. Every one of them now depends on that proxy and on Keycloak, and
@@ -297,8 +298,10 @@ Before you start, you need the following:
 *   A ProtonVPN plan.
 *   A Usenet provider and indexer accounts.
 *   A Telegram bot and the ID of the chat that receives alerts.
-*   The server running Ubuntu Server 26.04 LTS and the worker running Fedora
-    Asahi Server, both on the LAN with SSH access.
+*   The server and the worker running Ubuntu Server 26.04 LTS, both on the LAN
+    with SSH access.
+*   A USB hard drive on the worker, set up as in
+    [Format the media drive](docs/host-config.md#format-the-media-drive).
 *   On your workstation: Helm 4, `kubectl`, and `tailscale`.
 
 To build the cluster, follow these steps:
@@ -333,7 +336,7 @@ To build the cluster, follow these steps:
     sudo cat /var/lib/rancher/k3s/server/node-token
     ```
 
-1.  On the worker, join the cluster:
+1.  On the worker, copy the `scripts` folder over, and then join the cluster:
 
     ```shell
     sudo SERVER=SERVER_IP K3S_TOKEN=TOKEN scripts/worker.sh
@@ -344,8 +347,8 @@ To build the cluster, follow these steps:
     *   `SERVER_IP`: the server's LAN IP address.
     *   `TOKEN`: the join token from step 4.
 
-    On the first run, the script asks for the Telegram bot token and chat ID
-    for power-loss alerts. When the worker joins, the script prints `joined`.
+    When the worker joins, the script prints `joined`. If it ends with
+    `reboot for the new kernel`, reboot the worker.
 
 1.  On the server, run the `server.sh` script again, so that the server's
     firewall admits the worker.
@@ -422,7 +425,7 @@ chart/
   ci/example-values.yaml          placeholder values to render the chart without secrets
 scripts/
   server.sh                       server bootstrap (Ubuntu), safe to re-run
-  worker.sh                       worker bootstrap (Fedora Asahi), safe to re-run
+  worker.sh                       worker bootstrap (Ubuntu), safe to re-run
 docs/
   README.md                       docs index, grouped by purpose
   app-config/                     snapshots of app settings the chart doesn't manage

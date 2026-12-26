@@ -32,7 +32,7 @@
   value: {{ .Values.network.serverPodCIDR | quote }}
 {{- end }}
 # Live TV for Jellyfin: web, celery, PostgreSQL and Redis in one pod over localhost.
-# Separate official Redis because the all-in-one image's jemalloc fails on 16 KiB pages.
+# Separate official Redis, not the all-in-one image's: its jemalloc fails on kernels with 16 KiB pages.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

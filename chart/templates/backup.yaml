@@ -222,7 +222,7 @@ spec:
     requests:
       storage: 1Gi
 {{- end }}
-{{- /* A folder on the node instead: created on first use, under /mnt/config's SELinux label. */}}
+{{- /* A folder on the node instead: created on first use. */}}
 {{- $data := dict "persistentVolumeClaim" (dict "claimName" (printf "backup-%s" $name)) }}
 {{- if not $repo.device }}{{ $data = dict "hostPath" (dict "path" $repo.path "type" "DirectoryOrCreate") }}{{ end }}
 ---

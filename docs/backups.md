@@ -104,9 +104,9 @@ Start a node's nightly job by hand, wait for it, and read its logs. This
 example runs the worker's job; use `centralpi` for the server's:
 
 ```bash
-kubectl -n backup create job --from=cronjob/backup-centralbook backup-now-centralbook
-kubectl -n backup wait --for=condition=complete --timeout=4h job/backup-now-centralbook
-kubectl -n backup logs job/backup-now-centralbook --all-containers
+kubectl -n backup create job --from=cronjob/backup-centralstation backup-now-centralstation
+kubectl -n backup wait --for=condition=complete --timeout=4h job/backup-now-centralstation
+kubectl -n backup logs job/backup-now-centralstation --all-containers
 ```
 
 A killed run can leave the error "repository is already locked." It clears on
@@ -126,9 +126,9 @@ mounted read-write at their own paths, and `$REPO_usb` set. On the server,
 Suspend the node's nightly job, start its toolbox, and list the snapshots:
 
 ```bash
-kubectl -n backup patch cronjob backup-centralbook -p '{"spec":{"suspend":true}}'
-kubectl -n backup scale deploy/backup-toolbox-centralbook --replicas=1
-kubectl -n backup exec -it deploy/backup-toolbox-centralbook -- sh
+kubectl -n backup patch cronjob backup-centralstation -p '{"spec":{"suspend":true}}'
+kubectl -n backup scale deploy/backup-toolbox-centralstation --replicas=1
+kubectl -n backup exec -it deploy/backup-toolbox-centralstation -- sh
 export RESTIC_REPOSITORY="$REPO_usb"   # keeps the REST password off the command line
 restic snapshots
 ```
@@ -143,8 +143,7 @@ restic snapshots
     the job.
 
 The toolbox's `/var/backups/homelab` is its own scratch folder, gone when it
-stops. The database copies keep the original owner and mode. On the worker
-(SELinux), they land in `/mnt/config`'s labeled tree.
+stops. The database copies keep the original owner and mode.
 
 ### Restore an app
 
@@ -186,10 +185,14 @@ start.
 
 ### Rebuild the worker
 
-1.  Run `scripts/worker.sh`.
-1.  Suspend `backup-centralbook`, as in
+If the new machine has a different name, first follow
+[Replace the worker with a new machine](#replace-the-worker-with-a-new-machine).
+
+1.  Run `scripts/worker.sh`, and then run `scripts/server.sh` again on the
+    server.
+1.  Deploy the chart. The apps wait, because their folders don't exist yet.
+1.  Suspend `backup-centralstation`, as in
     [Open the restore toolbox](#open-the-restore-toolbox).
-1.  Deploy the chart.
 1.  Scale the worker's apps to 0.
 1.  In the worker's toolbox, restore everything and put the database copies
     in place:
@@ -200,12 +203,55 @@ start.
     cp -a /var/backups/homelab/sqlite/. /
     # excluded from backups, but their volumes need the folders:
     mkdir -p /mnt/config/keycloak/postgres /mnt/config/dispatcharr/postgres /mnt/config/jellyfin/cache /mnt/config/observability/prometheus
+    # these apps run as the administrator account, not root:
+    chown 1000:1000 /mnt/config/dispatcharr/postgres /mnt/config/jellyfin/cache /mnt/config/observability/prometheus
     ```
 
 1.  Scale the apps up.
 1.  Load the Postgres dumps, as in
     [Restore a database](#restore-a-database).
 1.  Un-suspend the job.
+
+### Replace the worker with a new machine
+
+Volumes and backups are tied to the node's name. Do this once, before you
+deploy the chart with the new name in `nodes.worker.name`. The worker's apps
+must be scaled to 0. These commands move the `centralbook` node to
+`centralstation`.
+
+1.  Copy the USB stick's `centralbook` folder to another disk. It may be the
+    only copy of the old worker's data.
+1.  Rename the old worker's repository, so that the new worker's REST user can
+    read it. The command stops if the new name is already taken:
+
+    ```bash
+    kubectl -n backup exec deploy/backup-usb -- sh -c 'test -d /data/centralbook && test ! -e /data/centralstation && mv /data/centralbook /data/centralstation'
+    ```
+
+    The old snapshots stay listed under the host `centralbook`. The nightly
+    maintenance prunes only the new host's snapshots, so it never deletes them.
+
+1.  List the volumes pinned to the old node. A volume can't change its node, so
+    the chart has to create them again:
+
+    ```bash
+    kubectl get pv -o json | jq -r '.items[] | select([.spec.nodeAffinity.required.nodeSelectorTerms[]?.matchExpressions[]?.values[]?] == ["centralbook"]) | [.metadata.name, .spec.claimRef.namespace, .spec.claimRef.name] | @tsv' | tee /tmp/old-volumes
+    ```
+
+1.  Check the list, and then delete those claims and volumes. This removes only
+    Kubernetes objects, because every volume has the `Retain` policy:
+
+    ```bash
+    while read -r pv ns claim; do kubectl -n "$ns" delete pvc "$claim" && kubectl delete pv "$pv"; done < /tmp/old-volumes
+    ```
+
+1.  Remove the old node:
+
+    ```bash
+    kubectl delete node centralbook
+    ```
+
+1.  Go on with [Rebuild the worker](#rebuild-the-worker).
 
 ### Rebuild the server
 
@@ -236,9 +282,9 @@ sudo scripts/server.sh
 
 If the stick is gone too, use the worker's copy:
 
-1.  On the worker, install restic with `sudo dnf install -y restic`.
+1.  On the worker, install restic with `sudo apt-get install -y restic`.
 1.  Restore the server's snapshot into `/var/tmp`, not `/tmp`, which is RAM on
-    Fedora:
+    Ubuntu:
 
     ```bash
     sudo restic -r /mnt/config/backup-repo/centralpi restore <snapshot-id> --target /var/tmp/centralpi-restore --include /var/lib/rancher/k3s --include /etc/rancher --include /mnt/config --include /var/backups/homelab

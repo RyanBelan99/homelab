@@ -27,7 +27,7 @@ nodes:
     name: centralpi
     ip: 192.168.0.34
   worker:
-    name: centralbook
+    name: centralstation
 
 # Pod network and NetworkPolicy engine (cilium.yaml); k3s's kube-proxy still serves Services.
 # On since the 2026-11-25 cutover from flannel; needs a kernel with BTF.
@@ -37,6 +37,8 @@ cilium:
   chartVersion: 1.20.4
   devices: [eth+, enu+, enp+, eno+]
 
+# config is on the node's system disk. data is the worker's media drive, the ext4 filesystem labeled
+# homelab-media that worker.sh mounts (docs/host-config.md).
 paths:
   config: /mnt/config
   data: /mnt/data
@@ -216,21 +218,21 @@ apps:
         value: 1
         for: 10m
         summary: '{{ $labels.namespace }}/{{ $labels.deployment }} has had no ready pod for 10 minutes.'
-      # Returns the battery level only while AC is off, so the message can say how much is left.
-      - uid: on-battery
-        title: Worker on battery
-        expr: max by (instance) (node_power_supply_capacity{power_supply=~"(?i).*battery.*"}) and on (instance) (max by (instance) (node_power_supply_online{power_supply=~"(?i).*(ac|adp|mains|usb-c).*"}) == 0)
-        op: gt
-        value: -1
-        for: 2m
-        summary: '{{ $labels.instance }} is on battery at {{ printf "%.0f" $values.A.Value }}%. Plug the charger back in: at empty it shuts down and stays off until the lid is opened.'
       - uid: too-hot
         title: Node running hot
-        expr: max by (instance) (node_thermal_zone_temp)
+        # An Intel CPU's package sensor runs hotter by design and has its own alert below.
+        expr: max by (instance) (node_thermal_zone_temp{type!="x86_pkg_temp"})
         op: gt
         value: 75
         for: 10m
         summary: '{{ $labels.instance }} has been at {{ printf "%.0f" $values.A.Value }} C for 10 minutes (alert above 75 C). Check airflow; a Pi throttles near 80 C.'
+      - uid: intel-cpu-too-hot
+        title: Intel CPU running hot
+        expr: max by (instance) (node_thermal_zone_temp{type="x86_pkg_temp"})
+        op: gt
+        value: 90
+        for: 10m
+        summary: '{{ $labels.instance }} CPU has been at {{ printf "%.0f" $values.A.Value }} C for 10 minutes (alert above 90 C). Check the fan and airflow; it throttles near 100 C.'
       # Backup jobs (backup.yaml): a failed job is kept 26 hours, so this fires until the next run.
       - uid: backup-failed
         title: Backup failed
@@ -340,10 +342,18 @@ apps:
       sidecars: [gluetun]
       podSelector: app=proton-exit
 
+  # Hands the worker's Intel GPU to pods that request gpu.intel.com/i915 (intel-gpu.yaml).
+  intelGpu:
+    namespace: kube-system
+    node: worker
+    image: intel/intel-gpu-plugin:0.37.2
+
   jellyfin:
     namespace: media
     node: worker
     image: jellyfin/jellyfin:12.4
+    # Quick Sync transcoding. The pod waits while the node has no free GPU; false transcodes on the CPU.
+    intelGpu: true
     route: {host: jellyfin, service: jellyfin, port: 8096}
     # Live TV guide artwork (per programme, about 1 GB a day) older than this is deleted nightly.
     livetvArtworkDays: 3
@@ -475,7 +485,7 @@ apps:
     image: quay.io/keycloak/keycloak:26.8.1
     postgresImage: postgres:18.7-alpine
     oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3
-    # Session store for the shared oauth2-proxy (same official image Dispatcharr runs on 16 KiB pages).
+    # Session store for the shared oauth2-proxy.
     redisImage: redis:8.8.4-trixie
     route:
       host: auth

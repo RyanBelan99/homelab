@@ -26,13 +26,16 @@ spec:
             {{- include "homelab.tz" . | nindent 12 }}
           ports:
             - containerPort: 8096
-          # Each software transcode adds 200-500 MB of ffmpeg.
+          # Each transcode adds 200-500 MB of ffmpeg.
           resources:
             requests:
               cpu: 300m
               memory: 512Mi
             limits:
               memory: 4Gi
+              {{- if $app.intelGpu }}
+              gpu.intel.com/i915: 1
+              {{- end }}
           volumeMounts:
             - name: config
               mountPath: /config
