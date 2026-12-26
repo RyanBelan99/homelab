@@ -155,10 +155,11 @@ These layers are defined in `scripts/server.sh` and `scripts/worker.sh`.
     reach only ports 22, 6443, 53, and 80. The internet reaches 443/tcp and
     Tailscale's 41641/udp. Workers get 10250, 4240, and 4244. ufw allows
     Tailscale traffic on `tailscale0`.
-*   firewalld on the worker: the pod and Service CIDRs and the server IP are in
-    the trusted zone. Cockpit is turned off and closed in firewalld, because its
-    password login on :9090 would be the only one on the LAN. mDNS, Bluetooth,
-    and ModemManager are off.
+*   ufw on the worker: the LAN and the router's WireGuard VPN reach only
+    port 22. The server reaches 10250, 4240, and 4244. The pod and Service
+    ranges are allowed.
+*   GPU access: Jellyfin gets the worker's GPU from Intel's device plugin, so
+    its pod runs unprivileged and as a regular user.
 *   Key-only SSH: the worker enforces it (`PasswordAuthentication no`,
     `KbdInteractiveAuthentication no`, `PermitRootLogin no`) and refuses to run
     without an `authorized_keys`. The server sets `PermitRootLogin no` and
@@ -202,8 +203,6 @@ These layers are defined in `scripts/server.sh` and `scripts/worker.sh`.
     replaces API keys, passwords, hashes, tokens, notification keys, emails, and
     Jellyfin's server ID. `<tailnet>` and `<publicDomain>` replace the tailnet
     and public names.
-*   Power-alert token: the worker's power-alert Telegram token lives in
-    `/etc/power-alert.conf`, mode 600, outside git.
 
 <a id="known-limitations"></a>
 

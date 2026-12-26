@@ -16,13 +16,13 @@ Tailscale and Keycloak give their settings UI.
 
 Each machine has one script. Both scripts detect their network, hostname, and
 administrator account, and both are safe to re-run. The worker's first run
-also needs `SERVER` and `K3S_TOKEN`, and asks for the Telegram bot token and
-chat ID.
+also needs `SERVER` and `K3S_TOKEN`. Keep both scripts in the same folder:
+`worker.sh` installs the k3s version that `server.sh` pins.
 
 | Script | Machine | Does |
 | --- | --- | --- |
 | [`server.sh`](../scripts/server.sh) | Raspberry Pi 4 (Ubuntu Server 26.04) | Hardened SSH, host DNS pinned off Pi-hole, k3s server (flannel, ServiceLB and policy controller off for Cilium), `ufw`, Tailscale subnet router + exit node, one Tailscale Service per app route |
-| [`worker.sh`](../scripts/worker.sh) | MacBook Pro M1 Pro (Fedora Asahi Server) | Laptop-as-server (charge limit, lid, no sleep), data folders, key-only SSH, security updates, k3s agent, power-loss alerts |
+| [`worker.sh`](../scripts/worker.sh) | Minisforum MS-01 SE (Ubuntu Server 26.04) | Key-only SSH, daily security updates, app folders, media drive mount, `ufw`, k3s agent |
 
 Re-run `server.sh` in these cases:
 
@@ -34,10 +34,50 @@ Re-run `server.sh` in these cases:
 
 ## 💻 Worker notes
 
-*   16 KiB memory pages: images that bundle a 4 KiB jemalloc crash here.
-*   No hardware transcoding on Linux yet: Jellyfin transcodes on the CPU.
-*   Power alerts: a drained MacBook stays off until its lid opens, so the
-    worker sends a Telegram message when it loses AC power.
+*   Two architectures: the worker is amd64 and the server is arm64. An image
+    pinned to one platform's digest runs on only one of them.
+*   Installing Ubuntu: the guided storage layout gives the system only part of
+    the disk. On the storage screen, grow `ubuntu-lv` to the full size.
+*   Power cuts: the worker has no battery. In the BIOS, set it to turn on when
+    power returns.
+*   No alert when the worker is down: Grafana runs on it, so a dead worker
+    can't report itself.
+*   Jellyfin's GPU comes from Intel's device plugin (`intel-gpu.yaml`). While
+    the plugin finds no GPU, the Jellyfin pod stays `Pending`. To transcode on
+    the CPU instead, set `apps.jellyfin.intelGpu` to `false`. To check the GPU,
+    run this. It prints `1`:
+
+    ```bash
+    kubectl get node centralstation -o jsonpath='{.status.allocatable.gpu\.intel\.com/i915}'
+    ```
+
+*   Media drive: `/mnt/data` is the ext4 drive labeled `homelab-media`. The
+    worker boots without it. The empty mount point is read-only, so downloads
+    can't fill the system disk by mistake. After you plug the drive back in,
+    run `worker.sh` again and restart the media apps.
+
+<a id="format-the-media-drive"></a>
+
+### Format the media drive
+
+You do this once, before the first `worker.sh` run. It erases the drive.
+
+1.  On the worker, find the drive by its stable name. Look for TRAN `usb`, its
+    size and model, and nothing mounted:
+
+    ```bash
+    lsblk -o NAME,TRAN,SIZE,FSTYPE,LABEL,MODEL,MOUNTPOINTS
+    ls -l /dev/disk/by-id/usb-*
+    ```
+
+1.  Set `DISK` to its `/dev/disk/by-id/usb-...` name, the one without
+    `-part`. The command does nothing if any part of the disk is mounted, as
+    the system disk always is:
+
+    ```bash
+    DISK=/dev/disk/by-id/usb-CHANGE_ME
+    [ -b "$DISK" ] && [ -z "$(lsblk -nro MOUNTPOINTS "$DISK" | tr -d '[:space:]')" ] && sudo wipefs -a "$DISK" && echo ',,L' | sudo sfdisk --label gpt "$DISK" && sudo udevadm settle && sudo mkfs.ext4 -m 0 -L homelab-media "$DISK-part1"
+    ```
 
 <a id="secrets-encryption"></a>
 
@@ -319,7 +359,8 @@ not in Helm values. Re-apply them after you wipe an app's config.
 | Jellyfin | Networking > Known proxies | `10.42.0.0/16`, `192.168.0.34` | Trust Traefik's and `tailscale serve`'s `X-Forwarded-For`, so Jellyfin sees the real client IP |
 | Jellyfin | Networking > LAN networks | `192.168.0.0/24` | Only the home LAN is local; tailnet clients (100.x) count as remote |
 | Jellyfin | Playback > Internet streaming bitrate limit | 7.5 Mbps | Fits the ~10 Mbps home upload; 1080p is kept from about 7 Mbps up (5 Mbps drops to 720p) |
-| Jellyfin | Transcoding > Allow encoding in HEVC, Encoder preset | On, `veryfast` | Software x265 runs ~2.2x real time at 1080p on `centralbook`; HEVC gives better quality at the same remote bitrate |
+| Jellyfin | Transcoding > Hardware acceleration | Intel Quick Sync (QSV), device `/dev/dri/renderD128`; hardware decoding on for H.264, HEVC, HEVC 10-bit, VP9, and AV1; hardware encoding on; Tone mapping on | The worker's GPU transcodes, so remote streams don't load the CPU |
+| Jellyfin | Transcoding > Allow encoding in HEVC | On | HEVC gives better quality at the same remote bitrate |
 | Seerr | Settings > General > Application URL | `https://seerr.<publicDomain>` | Links in emails and the app point at the public name |
 | Seerr | Settings > General > Enable Proxy Support | On | Trust Traefik's `X-Forwarded-For`, so Seerr logs real client IPs |
 | Seerr | Settings > Jellyfin > External URL | `https://<publicDomain>` | "Play on Jellyfin" opens the public name, which works everywhere |

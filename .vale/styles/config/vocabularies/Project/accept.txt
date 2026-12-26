@@ -1,4 +1,3 @@
-Asahi
 Automap
 Belan
 bitrate
@@ -11,7 +10,6 @@ Dispatcharr
 DuckDNS
 ETags?
 FFmpeg
-firewalld
 gitignored
 gluetun
 Grafana
@@ -54,3 +52,6 @@ Mbps
 shellcheck
 MACs
 TLSOption
+Minisforum
+amd64
+arm64

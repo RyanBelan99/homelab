@@ -49,7 +49,7 @@ spec:
       replicas: 1
       nodeSelector:
         kubernetes.io/hostname: {{ .Values.nodes.server.name }}
-    # No Envoy: it is untested on the worker's 16 KiB pages, and nothing here needs L7 policy.
+    # No Envoy: nothing here needs L7 policy.
     l7Proxy: false
     envoy:
       enabled: false
