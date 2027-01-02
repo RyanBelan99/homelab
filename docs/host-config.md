@@ -39,6 +39,22 @@ Re-run `server.sh` in these cases:
 *   Power alerts: a drained MacBook stays off until its lid opens, so the
     worker sends a Telegram message when it loses AC power.
 
+<a id="server-clock"></a>
+
+## ⏰ Server clock
+
+The Pi has no real-time clock, so it boots with an old date until the network
+sets the time. Containers that start before then get old timestamps. Kubernetes
+then mistakes them for earlier runs and can't manage them.
+
+To prevent this, `server.sh` makes k3s wait for `chrony-wait`, which ends when
+the clock is right or after 3 minutes. Without internet, k3s still starts, but
+with the wrong time.
+
+The symptom is pods stuck in `CreateContainerError` after a reboot, with the
+message `failed to reserve container name`. To recover, delete the stuck pods.
+Start with Cilium, and then delete CoreDNS and the rest.
+
 <a id="secrets-encryption"></a>
 
 ## 🔐 Secrets encryption
