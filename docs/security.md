@@ -244,7 +244,7 @@ These layers are defined in `scripts/server.sh` and `scripts/worker.sh`.
 *   Apps with no login of their own: SABnzbd and Pi-hole have none, and Radarr,
     Sonarr, and Prowlarr use External authentication. Keycloak forward auth
     plus NetworkPolicy is the only gate.
-*   The LAN path is dropped by host name, not by source. This comes from the
+*   The LAN path is dropped by hostname, not by source. This comes from the
     templates and isn't tested live:
     *   Traefik's `web` entrypoint is open to the LAN on port 80.
     *   Administration routes match any `<host>.<anything>.ts.net` Host header.

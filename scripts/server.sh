@@ -85,7 +85,7 @@ echo "== upgrade =="
 for _ in $(seq 30); do apt-get update && break; sleep 10; done
 DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
 DEBIAN_FRONTEND=noninteractive apt-get -y autoremove --purge
-apt-get install -y ufw ethtool
+apt-get install -y chrony ufw ethtool
 
 echo "== apparmor: containers in containerd's own profile =="
 # Ubuntu 26.04 restricts unprivileged unconfined processes, so runc's switch into containerd's
@@ -123,6 +123,18 @@ EOF
 else
   echo "warning: Secrets are NOT encrypted in the datastore; see 'Secrets encryption' in docs/host-config.md" >&2
 fi
+# The drop-in applies from the next boot; daemon-reload doesn't restart a running k3s.
+install -d -m 755 /etc/systemd/system/k3s.service.d
+cat > /etc/systemd/system/k3s.service.d/10-wait-for-clock.conf <<'EOF'
+# The Pi has no real-time clock: containers started before NTP sets the time get old
+# timestamps, and the kubelet then loses track of them. chrony-wait gives up after 180 s,
+# so k3s still starts without internet.
+[Unit]
+Wants=chrony-wait.service time-sync.target
+After=chrony-wait.service time-sync.target
+EOF
+systemctl daemon-reload
+systemctl enable chrony-wait.service
 if ! command -v k3s >/dev/null; then
   curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$K3S_VERSION" sh -s - server
   # Not Ready until Cilium runs (the chart, or a restored datastore's HelmChart): wait for the API.
