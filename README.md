@@ -312,7 +312,7 @@ To build the cluster, follow these steps:
     page before anything advertises it. A Service advertised first stays
     unapproved until you run `sudo tailscale serve clear svc:SERVICE_NAME`
     and run the `server.sh` script again. Replace `SERVICE_NAME` with the
-    app's host name, such as `home`.
+    app's hostname, such as `home`.
 
 1.  On the server, run the bootstrap script:
 

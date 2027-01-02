@@ -102,7 +102,7 @@ unreadable Secrets, so always restore the whole `/var/lib/rancher/k3s` folder.
 <!-- vale Google.WordListCase = YES -->
 
 *   Policy: [`tailscale-policy.hujson`](tailscale-policy.hujson).
-*   DNS: set the nameserver to the server's LAN IP, and turn on Override DNS
+*   DNS: set the name server to the server's LAN IP, and turn on Override DNS
     servers and Use with exit node. Turn on HTTPS Certificates.
 *   Services: define each app route on the Services page (`tcp:443`).
 *   Funnel: off. Jellyfin's public path is the router forward to Traefik (see
